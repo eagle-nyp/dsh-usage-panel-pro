@@ -12,7 +12,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { createHash } from 'node:crypto';
 import { protectPassword, unprotectPassword } from './secret-store.js';
 
 const ROUTE_PREFIX = '/plugin/usage-panel';
@@ -103,6 +102,9 @@ function normalizeConfig(raw) {
           baseUrl,
           token: typeof p.token === 'string' ? p.token : '',
           refreshTokenCipher: typeof p.refreshTokenCipher === 'string' ? p.refreshTokenCipher : '',
+          passwordCipher: typeof p.passwordCipher === 'string' ? p.passwordCipher : '',
+          /* `username` holds the login email. */
+          username: typeof p.username === 'string' ? p.username.trim() : '',
           userId:
             typeof p.userId === 'string'
               ? p.userId.trim()
@@ -459,10 +461,51 @@ async function fetchSub2ApiRefresh(provider, refreshToken) {
   return { kind: 'stop', status: response.status, reason: data?.reason || data?.message || '' };
 }
 
+/**
+ * Email + password login. Sub2API returns the same token-pair shape as /auth/refresh.
+ *
+ * A `requires_2fa` answer carries only a short-lived temp token: it proves the
+ * password is right but the site wants an interactive code, which this plugin
+ * cannot supply, so it is reported as a stop rather than retried.
+ */
+async function fetchSub2ApiLogin(base, email, password) {
+  const response = await fetchJson(new URL('/api/v1/auth/login', base), {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+    redirect: 'error',
+  }, 12000);
+  const data = response.body?.data && typeof response.body.data === 'object' ? response.body.data : response.body;
+  const token = data && (data.access_token || data.accessToken || data.token);
+  const nextRefresh = data && (data.refresh_token || data.refreshToken);
+  if (response.ok && response.body?.success !== false && typeof token === 'string' && token.trim()) {
+    return { kind: 'success', token: token.trim(), refreshToken: String(nextRefresh || '').trim() };
+  }
+  const reason = [response.body?.reason, response.body?.error, data?.reason, data?.error, response.body?.code, data?.code].filter((value) => typeof value === 'string').join(' ');
+  if (data?.requires_2fa || data?.temp_token || /CAPTCHA|TURNSTILE/i.test(reason)) {
+    return { kind: 'stop', reason: 'requires_2fa or captcha' };
+  }
+  if (response.status === 401 || response.status === 403) return { kind: 'invalid', status: response.status };
+  if (response.status >= 500 || response.status === 0) return { kind: 'network', status: response.status };
+  if (response.status === 429) return { kind: 'network', status: response.status };
+  return { kind: 'stop', status: response.status, reason: data?.reason || data?.message || '' };
+}
+
+/**
+ * Balance for a Sub2API relay.
+ *
+ * Auth recovery only runs on an explicit 401 from /auth/me, and at most one
+ * recovery is attempted per call: refresh with the stored refresh token when
+ * there is one, otherwise (or if that is refused) a single email+password
+ * login when a password is stored. Anything that is not a plain refusal —
+ * network errors, 5xx, rate limiting, 2FA, captcha, session-binding mismatch —
+ * stops without trying the next method, so a wrong password is never hammered
+ * against the site's login rate limit.
+ */
 async function fetchSub2Api(provider, { authFlights, authCooldowns, persistAuth }) {
   if (!provider.baseUrl) return { status: 'unconfigured', error: '未填写站点地址' };
-  if (!provider.token && !provider.refreshTokenCipher) {
-    return { status: 'unconfigured', error: '请填写网页登录令牌或 refresh token' };
+  if (!provider.token && !provider.refreshTokenCipher && !provider.passwordCipher) {
+    return { status: 'unconfigured', error: '请填写邮箱和密码，或网页登录令牌' };
   }
   let base;
   try {
@@ -480,35 +523,75 @@ async function fetchSub2Api(provider, { authFlights, authCooldowns, persistAuth 
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   }, 12000) : { ok: false, status: 401, body: null };
   if (response.status === 401) {
-    const flightKey = createHash('sha256').update(JSON.stringify([provider.id, provider.baseUrl, provider.token, provider.refreshTokenCipher])).digest('hex');
+    /* One key per provider: the side panel, "test connection" and the polling
+     * loop must share one flight and one cooldown. Keying on the credentials
+     * (as earlier versions did) let a rotated token mint a fresh key and slip
+     * past a cooldown that was still in force for the same site. */
+    const flightKey = String(provider.id);
     let flight = authFlights.get(flightKey);
     if (!flight && (authCooldowns.get(flightKey) || 0) > Date.now()) {
       return { status: 'error', error: '认证恢复冷却中，请稍后重试' };
     }
     if (!flight) {
       flight = (async () => {
-        let next;
+        let token = '';
+        let refreshTokenCipher = '';
+        const decrypt = async (cipher) => {
+          try { return await unprotectPassword(cipher); } catch { return ''; }
+        };
+
         if (provider.refreshTokenCipher) {
-          let refreshToken = '';
-          try { refreshToken = await unprotectPassword(provider.refreshTokenCipher); } catch { refreshToken = ''; }
+          const refreshToken = await decrypt(provider.refreshTokenCipher);
           if (!refreshToken) {
             authCooldowns.set(flightKey, Date.now() + 60_000);
-            return { error: '凭据解密失败，请重新保存 refresh token' };
+            return { error: '凭据解密失败，请重新保存 refresh token 或密码' };
           }
-          next = await fetchSub2ApiRefresh(provider, refreshToken);
+          const next = await fetchSub2ApiRefresh(provider, refreshToken);
+          if (next.kind === 'success') {
+            token = next.token;
+            refreshTokenCipher = next.refreshToken ? await protectPassword(next.refreshToken) : '';
+          } else if (next.kind === 'network' || next.kind === 'stop') {
+            /* Not a refusal: the refresh token may well still be valid, so
+             * logging in again would only add a second session. Stop here. */
+            authCooldowns.set(flightKey, Date.now() + 60_000);
+            return { error: 'refresh token 暂时不可用或站点要求重新验证；请稍后重试或重新填写' };
+          }
         }
-        if (next?.kind === 'success') {
-          const refreshTokenCipher = next.refreshToken ? await protectPassword(next.refreshToken) : '';
-          await persistAuth?.(provider, next.token, refreshTokenCipher);
-          authCooldowns.delete(flightKey);
-          return { token: next.token, refreshTokenCipher };
+
+        if (!token) {
+          if (!provider.passwordCipher) {
+            authCooldowns.set(flightKey, Date.now() + 60_000);
+            return { error: 'refresh token 无效或已过期，请重新填写或配置邮箱密码' };
+          }
+          const password = await decrypt(provider.passwordCipher);
+          const email = typeof provider.username === 'string' ? provider.username.trim() : '';
+          if (!password || !email) {
+            authCooldowns.set(flightKey, Date.now() + 60_000);
+            return { error: '邮箱或密码解密失败，请重新保存' };
+          }
+          const login = await fetchSub2ApiLogin(base, email, password);
+          if (login.kind === 'success') {
+            token = login.token;
+            /* Keep the previous refresh cipher unless the login issued a new
+             * one: the login already opened a fresh session family. */
+            refreshTokenCipher = login.refreshToken ? await protectPassword(login.refreshToken) : '';
+          } else if (login.kind === 'stop') {
+            authCooldowns.set(flightKey, Date.now() + 60_000);
+            return { error: '站点要求两步验证或人机验证，无法自动登录；请改用 refresh token' };
+          } else if (login.kind === 'network') {
+            authCooldowns.set(flightKey, Date.now() + 60_000);
+            return { error: '登录请求暂时不可用或过于频繁；请稍后重试' };
+          } else {
+            authCooldowns.set(flightKey, Date.now() + 60_000);
+            return { error: '邮箱或密码不正确，请重新填写' };
+          }
         }
-        if (next?.kind === 'network' || next?.kind === 'stop') {
-          authCooldowns.set(flightKey, Date.now() + 60_000);
-          return { error: 'refresh token 暂时不可用或站点要求重新验证；请稍后重试或重新填写令牌' };
+
+        if (refreshTokenCipher) {
+          await persistAuth?.(provider, token, refreshTokenCipher);
         }
-        authCooldowns.set(flightKey, Date.now() + 60_000);
-        return { error: 'refresh token 无效或已过期，请重新填写' };
+        authCooldowns.delete(flightKey);
+        return { token, refreshTokenCipher };
       })();
       authFlights.set(flightKey, flight);
       flight.then(() => {
@@ -681,7 +764,8 @@ function createHostState(ctx) {
     return next;
   }
 
-  function saveConfig(next) {
+  /* Inner writer; the public `saveConfig` below wraps it to also clear cooldowns. */
+  function persistConfig(next) {
     config = normalizeConfig(next);
     writeJson(configFile(), config);
     return config;
@@ -697,7 +781,8 @@ function createHostState(ctx) {
     const target = current.providers.find((item) => item.id === provider.id);
     if (!target || target.kind !== 'sub2api' || target.baseUrl !== expected.baseUrl ||
         target.username !== expected.username || target.token !== expected.token ||
-        target.refreshTokenCipher !== expected.refreshTokenCipher) return false;
+        target.refreshTokenCipher !== expected.refreshTokenCipher ||
+        target.passwordCipher !== expected.passwordCipher) return false;
     target.token = token;
     target.refreshTokenCipher = refreshTokenCipher;
     writeJson(configFile(), current);
@@ -705,7 +790,7 @@ function createHostState(ctx) {
     return true;
   }
 
-  async function refreshProvider(provider) {
+  async function refreshProvider(provider, { draft = false } = {}) {
     const at = Date.now();
     let result;
     try {
@@ -751,8 +836,13 @@ function createHostState(ctx) {
         result = await fetchSub2Api(provider, {
           authFlights,
           authCooldowns,
-          persistAuth: (source, token, refreshTokenCipher) =>
-            persistRotatedAuth(source, { baseUrl: source.baseUrl, username: source.username, token: source.token, refreshTokenCipher: source.refreshTokenCipher }, token, refreshTokenCipher),
+          /* `draft`: "test connection" runs an unsaved form. It must not write
+           * its tokens into the saved config — that would turn a test into a
+           * save and let a half-edited site replace the panel's credentials. */
+          persistAuth: draft
+            ? undefined
+            : (source, token, refreshTokenCipher) =>
+            persistRotatedAuth(source, { baseUrl: source.baseUrl, username: source.username, token: source.token, refreshTokenCipher: source.refreshTokenCipher, passwordCipher: source.passwordCipher }, token, refreshTokenCipher),
         });
       } else {
         result = await fetchNewApi(provider);
@@ -816,7 +906,7 @@ function createHostState(ctx) {
             ? provider.source === 'key'
               ? Boolean(provider.key)
               : accountInfo.signedIn
-            : Boolean(provider.baseUrl && (provider.token || provider.refreshTokenCipher)),
+            : Boolean(provider.baseUrl && (provider.token || provider.refreshTokenCipher || provider.passwordCipher)),
         status: provider.show === false ? 'hidden' : row.status || 'pending',
         balance: row.balance ?? null,
         symbol: row.symbol || (provider.kind === 'official' ? '¥' : '$'),
@@ -848,7 +938,20 @@ function createHostState(ctx) {
     };
   }
 
-  return { get config() { return config; }, loadConfig, saveConfig, refreshAll, refreshProvider, syncAccount, snapshot };
+  return {
+    get config() { return config; },
+    loadConfig,
+    saveConfig(next) {
+      const saved = persistConfig(next);
+      /* Credentials changed: whatever cooldown the old ones earned no longer applies. */
+      for (const p of saved.providers) authCooldowns.delete(String(p.id));
+      return saved;
+    },
+    refreshAll,
+    refreshProvider,
+    syncAccount,
+    snapshot,
+  };
 }
 
 function weekdayLabel(n) {
@@ -947,6 +1050,8 @@ function publicConfig(config) {
       hasKey: Boolean(p.key),
       hasToken: Boolean(p.token),
       hasRefreshToken: Boolean(p.refreshTokenCipher),
+      hasPassword: Boolean(p.passwordCipher),
+      username: p.kind === 'sub2api' ? p.username || '' : '',
       keyHint: hint(p.key),
       tokenHint: hint(p.token),
     })),
@@ -967,13 +1072,20 @@ async function mergeSecrets(next, current) {
     providers: await Promise.all(incoming.map(async (p, index) => {
       const prev = byId.get(p.id);
       const normalizedUrl = (value) => typeof value === 'string' ? value.trim().replace(/\/+$/, '') : '';
+      const normalizedEmail = (value) => typeof value === 'string' ? value.trim() : '';
       const sameEndpoint = prev && normalizedUrl(prev.baseUrl) === normalizedUrl(p.baseUrl) && prev.kind === p.kind;
+      /* The saved password belongs to one account on one site. A new site or a
+       * different login email must never inherit it and have it sent there. */
+      const sameAccount = sameEndpoint && normalizedEmail(prev.username) === normalizedEmail(p.username);
       const key = typeof p.key === 'string' && p.key ? p.key : prev ? prev.key : '';
       const token = typeof p.token === 'string' && p.token ? p.token : sameEndpoint ? prev.token : '';
       const refreshTokenCipher = typeof p.refreshToken === 'string' && p.refreshToken
         ? await protectPassword(p.refreshToken)
         : sameEndpoint ? prev.refreshTokenCipher : '';
-      return { ...p, id: p.id || `p${index}`, key, token, refreshTokenCipher, refreshToken: undefined };
+      const passwordCipher = typeof p.password === 'string' && p.password
+        ? await protectPassword(p.password)
+        : sameAccount ? prev.passwordCipher : '';
+      return { ...p, id: p.id || `p${index}`, key, token, refreshTokenCipher, passwordCipher, refreshToken: undefined, password: undefined };
     })),
   };
 }
@@ -1113,7 +1225,7 @@ export function apply(ctx) {
             const body = await readBody(req);
             const merged = await mergeSecrets({ providers: [body] }, store.config);
             const provider = normalizeConfig(merged).providers[0];
-            const result = await store.refreshProvider(provider);
+            const result = await store.refreshProvider(provider, { draft: true });
             sendJson(res, 200, result);
             return;
           }
