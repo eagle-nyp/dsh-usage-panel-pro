@@ -1,0 +1,50 @@
+{
+  "name": "dsh-usage-panel-pro",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH usage panel with Sub2API balance support and provider controls.",
+  "license": "MIT",
+  "author": "InkiChang",
+  "homepage": "https://github.com/eagle-nyp/dsh-usage-panel-pro#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eagle-nyp/dsh-usage-panel-pro.git"
+  },
+  "bugs": {
+    "url": "https://github.com/eagle-nyp/dsh-usage-panel-pro/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "usage",
+    "balance",
+    "new-api",
+    "deepseek"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "secret-store.js",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
