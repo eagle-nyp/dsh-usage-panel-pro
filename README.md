@@ -10,7 +10,7 @@ DSH 本身不展示 API 用量。这个插件在左侧边栏底部嵌入一块�
 
 - 官方站点：余额来自 `https://api.deepseek.com/user/balance`。若 DSH 已登录官方账号，**无需填写 key**，直接读取账号余额；也可以改为「手填 API key」，单独跟踪某一个 key。**手填 key 属未验证路径**（原因见「已知限制」）。
 - New API 中转站：按 new-api 的接口形态读取配额与消费统计，支持多个站点并列轮播。
-- Sub2API 中转站：使用 access token 访问 `/api/v1/auth/me` 读取 USD 余额。access token 返回 401 后，优先使用 refresh token 换新令牌并保存轮换结果，再重试一次；不使用用户名密码登录。
+- Sub2API 中转站：使用 access token 访问 `/api/v1/auth/me` 读取 USD 余额。access token 返回 401 后，优先使用 refresh token 换新令牌；refresh token 无效时，用配置的登录邮箱和密码登录一次获取新令牌。密码只以 Windows DPAPI 密文保存在本机。
 - 高峰/空闲：官方定价在工作日高峰时段为空闲时段的 2 倍，面板以「峰 / 闲」标记标出当前时段，悬停浮层中给出高峰与空闲的分账。
 
 ## 功能
@@ -29,7 +29,7 @@ DSH 本身不展示 API 用量。这个插件在左侧边栏底部嵌入一块�
 | 窄栏自动收起 | 侧栏收成导轨（可用宽度 < 150 像素）时面板自动隐藏，拉宽后自动恢复 |
 | 设置浮层 | 增删站点、测试连接、显示开关、刷新间隔，全部在面板内完成 |
 | 官网按钮 | 一键打开当前轮播站点官网 |
-| 只存本机 | 访问令牌本地保存；refresh token 使用 Windows DPAPI 加密后落在 `~/.dsh/usage-panel-pro/config.json` |
+| 只存本机 | 访问令牌本地保存；refresh token 和登录密码使用 Windows DPAPI 加密后落在 `~/.dsh/usage-panel-pro/config.json` |
 
 ## 侧栏布局与实现
 
@@ -87,8 +87,8 @@ plugin_manager action=install_bundle target="C:\path\to\dsh-usage-panel-pro"
 1. 左栏底部出现用量面板后，点击面板上的「设置」（尚未配置时显示「去设置」），或从 `设置 → Usage 面板` 进入。
 2. 官方站点：默认「数据来源」为 **DSH 已登录账号**，处于登录状态即显示余额；如需单独跟踪某个 key，将来源改为「手填 API key」并填入 key。
 3. 添加中转站：填写站点地址（例如 `https://<中转站域名>`）与**访问令牌**。部分站点还需填写数字用户 ID（响应头 `New-Api-User`），填写后可正常取数。
-4. Sub2API 站点可填写当前 access token（可选）和网页登录取得的 refresh token；插件会在 refresh token 轮换时加密保存新值。不要把 refresh token 发到聊天、日志或代码仓库。
-5. 点击「测试连接」确认可读取余额后保存。
+4. Sub2API 站点填写**登录邮箱和登录密码**即可；插件会在 access token 失效时自动登录一次，之后用 refresh token 续期。也可以改填当前 access token（可选）和 refresh token（可选）。密码、令牌都只存在本机，不要发到聊天、日志或代码仓库。
+5. 点击「测试连接」确认可读取余额后保存。**测试连接只验证当前填写的内容，不会写入配置**，需要点「保存」才生效。
 
 ## 数据口径
 
@@ -111,7 +111,9 @@ plugin_manager action=install_bundle target="C:\path\to\dsh-usage-panel-pro"
 
 ## 配置项
 
-Sub2API 的“Refresh token”需在站点网页登录会话中获取或由站点支持渠道提供。在 Usage 面板设置中选择 Sub2API，填写站点地址、当前 access token（可选）和 refresh token。refresh token 会以当前 Windows 用户 DPAPI 加密后存储在本机；不会同步到 GitHub 或返回给浏览器。access token 失效时，插件只尝试一次 refresh；refresh token 也无效时需手动更换。
+Sub2API 推荐直接填写站点登录邮箱和密码。access token 返回 401 时，插件按顺序只做一次恢复：先用已保存的 refresh token 续期；续期被明确拒绝且配置了密码时，再调用 `/api/v1/auth/login` 登录一次。登录得到的新令牌对会先加密保存，再重试余额。以下情况会停止并显示原因，不重复尝试：密码错误、站点要求两步验证或人机验证、请求过于频繁、服务端故障、网络错误。登录失败后同一站点冷却 60 秒，重新保存配置会清除冷却。
+
+密码与 refresh token 都以当前 Windows 用户 DPAPI 加密后存储在本机，不会返回给浏览器页面、不会出现在测试结果或日志里。更换站点地址或登录邮箱时，已保存的密码会被清除，不会发往新的地址。如果站点开启了动态口令（TOTP）且账号已绑定，自动登录无法完成，需改用 refresh token。
 
 | 配置 | 位置 | 说明 |
 | --- | --- | --- |
