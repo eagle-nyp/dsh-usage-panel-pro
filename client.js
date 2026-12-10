@@ -842,6 +842,8 @@ window.__ModuleLoader__.load({
               key: '',
               token: '',
               refreshToken: '',
+              username: '',
+              password: '',
             },
           ],
         }));
@@ -919,7 +921,7 @@ window.__ModuleLoader__.load({
                     onChange: (event) => patchProvider(provider.id, { kind: event.target.value }),
                   },
                   h('option', { value: 'newapi' }, 'New API'),
-                  h('option', { value: 'sub2api' }, 'Sub2API（access token + refresh token）'),
+                  h('option', { value: 'sub2api' }, 'Sub2API（邮箱密码自动登录）'),
                 ),
               )
             : null,
@@ -949,7 +951,7 @@ window.__ModuleLoader__.load({
             : h(
                 'div',
                 { className: 'up-line' },
-                h('label', null, isOfficial ? 'API key' : provider.kind === 'sub2api' ? 'Access token（可选）' : '访问令牌'),
+                h('label', null, isOfficial ? 'API key' : provider.kind === 'sub2api' ? 'Access token（可选，留空则自动登录获取）' : '访问令牌'),
             h('input', {
               className: 'up-input',
               type: 'password',
@@ -970,10 +972,39 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'up-card' },
                 h('div', { className: 'up-line' },
-                  h('label', null, 'Refresh token'),
-                  h('input', { className: 'up-input', type: 'password', value: provider.refreshToken || '', placeholder: provider.hasRefreshToken ? '已保存（不会显示）' : '优先用于自动换取 access token（只存在本机）', onChange: (event) => patchProvider(provider.id, { refreshToken: event.target.value }) }),
+                  h('label', null, '登录邮箱'),
+                  h('input', {
+                    className: 'up-input',
+                    type: 'email',
+                    autoComplete: 'off',
+                    value: provider.username || '',
+                    placeholder: '站点登录邮箱',
+                    onChange: (event) => patchProvider(provider.id, { username: event.target.value }),
+                  }),
                 ),
-                h('p', { className: 'up-hint' }, 'access token 返回 401 时，用 refresh token 换取新 token 并自动重试一次；成功轮换后的 refresh token 会安全保存在本机。refresh token 无效或站点要求交互验证时，请重新填写。'),
+                h('div', { className: 'up-line' },
+                  h('label', null, '登录密码'),
+                  h('input', {
+                    className: 'up-input',
+                    type: 'password',
+                    autoComplete: 'new-password',
+                    value: provider.password || '',
+                    placeholder: provider.hasPassword ? '已保存（不会显示）' : '站点登录密码（只存在本机）',
+                    onChange: (event) => patchProvider(provider.id, { password: event.target.value }),
+                  }),
+                ),
+                h('p', { className: 'up-hint' }, 'access token 失效时自动登录一次并保存新令牌，之后用 refresh token 续期。密码用 Windows 账户加密保存在本机，不会返回给页面。站点要求两步验证或验证码时无法自动登录。'),
+              )
+            : null,
+          !isOfficial && provider.kind === 'sub2api'
+            ? h(
+                'div',
+                { className: 'up-card' },
+                h('div', { className: 'up-line' },
+                  h('label', null, 'Refresh token（可选）'),
+                  h('input', { className: 'up-input', type: 'password', value: provider.refreshToken || '', placeholder: provider.hasRefreshToken ? '已保存（不会显示）' : '留空则用邮箱密码登录获取（只存在本机）', onChange: (event) => patchProvider(provider.id, { refreshToken: event.target.value }) }),
+                ),
+                h('p', { className: 'up-hint' }, 'access token 返回 401 时，先用 refresh token 换新令牌；refresh token 无效时再用邮箱密码登录一次。成功后的新令牌会加密保存在本机。'),
               )
             : null,
           isOfficial
