@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage-panel-pro",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "DSH usage panel with Sub2API balance support and provider controls.",
