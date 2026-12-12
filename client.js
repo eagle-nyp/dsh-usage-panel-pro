@@ -1,7 +1,8 @@
 /**
  * Sidebar UI of the dsh-usage-panel plugin.
  *
- * Two seats:
+ * Client slots:
+ *  - sidebar.panellist + main -> price comparison and saved offers
  *  - shell.overlay  -> the always-on usage block at the sidebar foot (fixed position)
  *  - settings.section -> the configuration page
  *
@@ -405,25 +406,19 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         ensureStyle();
         measureSidebar();
-        const report = setTimeout(postLayoutReport, 800);
         // The session list mounts after this overlay, so the first pass can
         // measure a column whose scroll box does not exist yet; retry after it
         // settles, otherwise the card keeps covering the last rows.
         const settleA = setTimeout(measureSidebar, 260);
         const settleB = setTimeout(measureSidebar, 1500);
         // Theme switches and window resizes move the block and change the colours
-        // behind it, so geometry is re-measured instead of assumed stable. The
-        // extra report on each pass is what makes a theme regression visible from
-        // the Host side without asking for a screenshot.
+        // behind it, so geometry is re-measured instead of assumed stable.
         let frame = 0;
-        let reportTimer = 0;
         const resample = () => {
           if (frame) return;
           frame = window.requestAnimationFrame(() => {
             frame = 0;
             measureSidebar();
-            clearTimeout(reportTimer);
-            reportTimer = setTimeout(postLayoutReport, 400);
           });
         };
         const observer =
@@ -494,7 +489,7 @@ window.__ModuleLoader__.load({
           } else if (anchor) {
             /* No slot: rather than float at a guessed offset (which lands on the
              * composer at some window sizes), hide until placement is possible
-             * again. /report keeps the reason. */
+             * again. */
             anchor.classList.add('is-detached');
           }
           if (syncTick % 5 !== 0) return;
@@ -518,8 +513,6 @@ window.__ModuleLoader__.load({
         return () => {
           clearInterval(keep);
           if (boxObserver) boxObserver.disconnect();
-          clearTimeout(report);
-          clearTimeout(reportTimer);
           clearTimeout(settleA);
           clearTimeout(settleB);
           if (frame) window.cancelAnimationFrame(frame);
@@ -1162,83 +1155,13 @@ window.__ModuleLoader__.load({
     /* --------------------------------------------------------- layout probe */
 
     /**
-     * Posts the block's measured geometry back to the plugin backend. The overlay
-     * layer is invisible to the Host, so this is the only way to check where the
-     * block actually landed in the running window.
-     */
-    function postLayoutReport() {
-      try {
-        if (typeof document === 'undefined' || !document.documentElement) return;
-        measureSidebar();
-        const box = (el) => {
-          if (!el) return null;
-          const r = el.getBoundingClientRect();
-          return {
-            x: Math.round(r.left),
-            y: Math.round(r.top),
-            w: Math.round(r.width),
-            h: Math.round(r.height),
-          };
-        };
-        const root = document.documentElement;
-        const cs = getComputedStyle(root);
-        const payload = {
-          vw: window.innerWidth,
-          vh: window.innerHeight,
-          dpr: window.devicePixelRatio,
-          styleTag: !!document.querySelector(`style[data-plugin="${STYLE_ID}"]`),
-          upX: cs.getPropertyValue('--up-x').trim(),
-          upW: cs.getPropertyValue('--up-w').trim(),
-          upBottom: cs.getPropertyValue('--up-bottom').trim(),
-          plate: (() => {
-            const el = document.querySelector('.up-block');
-            if (!el) return '';
-            return getComputedStyle(el).getPropertyValue('--dsw-specific-sidebar-fill').trim();
-          })(),
-          plateSource: 'theme-token',
-          blockBg: document.querySelector('.up-block')
-            ? getComputedStyle(document.querySelector('.up-block')).backgroundColor
-            : null,
-          footerTop: sidebarMetrics ? sidebarMetrics.footerTop ?? null : null,
-          frameSidebarW: cs.getPropertyValue('--dsh-windows-sidebar-width').trim(),
-          anchor: box(document.querySelector('.up-anchor')),
-          block: box(document.querySelector('.up-block')),
-          sidebar: sidebarMetrics && sidebarMetrics.hit ? sidebarMetrics.hit : null,
-          chain: sidebarMetrics && sidebarMetrics.chain ? sidebarMetrics.chain : [],
-          reservedProbe: reserveProbe,
-          /* Where the placement logic actually put the card: the chip stack it
-           * found, the chips inside it, and the reserved slot height. */
-          stack: stackInfo,
-          reserved: reserved && reserved.el
-            ? {
-                tag: String(reserved.el.tagName || '').toLowerCase(),
-                cls: typeof reserved.el.className === 'string' ? reserved.el.className.slice(0, 60) : '',
-                pad: reserved.height,
-                mb: getComputedStyle(reserved.el).marginBottom,
-                bottom: Math.round(reserved.el.getBoundingClientRect().bottom),
-              }
-            : null,
-        };
-        fetch(`${API}/report`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).catch(() => {});
-      } catch (err) {
-        console.error('[usage-panel] layout report failed', err);
-      }
-    }
-
-    /**
      * The block lives in the frame-wide overlay layer, so its column has to be
      * measured from the sidebar: the leftmost element that spans the viewport
      * height and looks like a rail. Falls back to the desktop frame's published
      * width, then to the CSS defaults.
      */
-    let sidebarMetrics = null;
     let sidebarEl = null;
     let reserved = null;
-    let reserveProbe = [];
 
     /**
      * Keeps the sidebar's own scroll area clear of the block. The overlay layer
@@ -1278,14 +1201,8 @@ window.__ModuleLoader__.load({
           const ch = el.clientHeight;
           const sh = el.scrollHeight;
           if (ch < 160) continue;
-          candidates.push({ el, oy, ch, sh, delta: sh - ch });
+          candidates.push({ el, ch, delta: sh - ch });
         }
-        reserveProbe = candidates.slice(0, 8).map((c) => ({
-          cls: typeof c.el.className === 'string' ? c.el.className.slice(0, 40) : '',
-          oy: c.oy,
-          ch: c.ch,
-          delta: c.delta,
-        }));
         if (!candidates.length) return;
         // The genuinely scrollable list is the one hiding the most content.
         candidates.sort((a, b) => b.delta - a.delta || b.ch - a.ch);
@@ -1367,8 +1284,6 @@ window.__ModuleLoader__.load({
 
     /** Spacer reserved inside the chip stack (null = not embedded). */
     let slotEl = null;
-    /** Last discovery result, reported to the Host so placement stays checkable. */
-    let stackInfo = { placed: false, why: 'not-scanned', host: null, chips: [], slot: null };
 
     /* The box the card should occupy, measured from the sidebar column. The
      * spacer may be wider than that (a full-width footer container), so width
@@ -1517,46 +1432,6 @@ window.__ModuleLoader__.load({
       return scan(document.body, 0, 360);
     }
 
-    /**
-     * Diagnostic dump of everything painted near the bottom of the sidebar.
-     *
-     * The anchor heuristics are guesses about someone else's DOM, and a host
-     * upgrade can invalidate them without any error. This census is what makes
-     * such a break diagnosable: it reports what is actually there instead of
-     * leaving "why: no-chip-label" as the only clue.
-     */
-    function censusOf(column) {
-      const vh = window.innerHeight;
-      /* Document-wide by default: after 2.0.24 the footer sits outside the
-       * element the probe calls "the sidebar", so a scoped census reports an
-       * empty bottom and tells us nothing. Restricted to the left band so the
-       * dump stays readable and stays out of the conversation column. */
-      const scope = document.body || column;
-      if (!scope || typeof scope.querySelectorAll !== 'function') return [];
-      const rows = [];
-      for (const el of scope.querySelectorAll('*')) {
-        if (el.closest && el.closest('.up-anchor')) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.left > 380) continue;
-        if (rect.width < 16 || rect.height < 12) continue;
-        if (rect.bottom < vh - 400 || rect.top > vh + 4) continue;
-        rows.push({
-          tag: String(el.tagName || '').toLowerCase(),
-          cls: typeof el.className === 'string' ? el.className.slice(0, 44) : '',
-          id: el.id || '',
-          aria: el.getAttribute ? el.getAttribute('aria-label') || '' : '',
-          text: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 26),
-          x: Math.round(rect.left),
-          y: Math.round(rect.top),
-          w: Math.round(rect.width),
-          h: Math.round(rect.height),
-          pos: getComputedStyle(el).position,
-        });
-      }
-      rows.sort((a, b) => a.y - b.y || a.x - b.x);
-      return rows.slice(0, 120);
-    }
-
     /** Inserts the spacer directly before `ref`, keeping its parent's order. */
     function ensureSlotBefore(ref) {
       if (!ref || !ref.parentElement) return null;
@@ -1598,19 +1473,6 @@ window.__ModuleLoader__.load({
       if (slotEl && slotEl.parentElement) slotEl.parentElement.removeChild(slotEl);
     }
 
-    function describeChips(chips) {
-      return chips.slice(0, 8).map((child) => {
-        const r = child.getBoundingClientRect();
-        return {
-          tag: String(child.tagName || '').toLowerCase(),
-          cls: typeof child.className === 'string' ? child.className.slice(0, 40) : '',
-          text: (child.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 24),
-          y: Math.round(r.top),
-          h: Math.round(r.height),
-        };
-      });
-    }
-
     /**
      * Resolves the colour the sidebar actually paints behind the block.
      *
@@ -1628,24 +1490,13 @@ window.__ModuleLoader__.load({
         const ys = [0.3, 0.5, 0.7].map((f) => Math.round(viewportH * f));
         const nearby = (el) => !el.closest || !el.closest('.up-anchor');
         let hit = null;
-        let chain = [];
 
         outer: for (const y of ys) {
           for (const x of xs) {
             let el = document.elementFromPoint(x, y);
-            const trail = [];
             while (el && el !== document.body && el !== root) {
               if (nearby(el)) {
                 const rect = el.getBoundingClientRect();
-                if (trail.length < 12) {
-                  trail.push({
-                    tag: String(el.tagName || '').toLowerCase(),
-                    cls: typeof el.className === 'string' ? el.className.slice(0, 60) : '',
-                    x: Math.round(rect.left),
-                    w: Math.round(rect.width),
-                    h: Math.round(rect.height),
-                  });
-                }
                 if (
                   rect.left <= 44 &&
                   rect.width >= 140 &&
@@ -1658,7 +1509,6 @@ window.__ModuleLoader__.load({
                     width: Math.round(rect.width),
                     height: Math.round(rect.height),
                   };
-                  chain = trail;
                   break outer;
                 }
               }
@@ -1676,8 +1526,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        sidebarMetrics = { hit, chain };
-        if (!hit) return chain;
+        if (!hit) return;
 
         // Narrower than the column and centred in it, so the block reads as a
         // card sitting in the rail rather than a full-width list row.
@@ -1702,14 +1551,11 @@ window.__ModuleLoader__.load({
         const account = findAccountRow(sidebarEl, columnWidth);
         const stack = findChipStack(sidebarEl);
         let slot = null;
-        let anchorKind = '';
         if (account) {
           slot = ensureSlotBefore(account.el);
-          anchorKind = 'account-row';
         }
         if (!slot && stack.hit) {
           slot = ensureSlot(stack.hit.el);
-          anchorKind = 'chip-stack';
         }
         if (slot && slot.parentElement) {
           /* A hidden card (is-detached) still needs to be measured, otherwise
@@ -1736,16 +1582,7 @@ window.__ModuleLoader__.load({
             dropSlot();
             if (anchorEl) anchorEl.classList.add('is-detached');
             restoreReserved();
-            stackInfo = {
-              census: censusOf(sidebarEl),
-              placed: false,
-              why: 'too-narrow',
-              host: null,
-              chips: [],
-              slot: null,
-              width: Math.round(boxWidth),
-            };
-            return chain;
+            return;
           }
           boxGeom = { left: Math.round(boxLeft), width: Math.round(boxWidth) };
           root.style.setProperty('--up-w', `${Math.round(boxWidth)}px`);
@@ -1777,19 +1614,7 @@ window.__ModuleLoader__.load({
             dropSlot();
             if (anchorEl) anchorEl.classList.add('is-detached');
             restoreReserved();
-            stackInfo = {
-              census: censusOf(sidebarEl),
-              placed: false,
-              why: 'offscreen-slot',
-              host: null,
-              chips: [],
-              slot: null,
-              slotRect: {
-                y: Math.round(slotRect.top),
-                h: Math.round(slotRect.height),
-              },
-            };
-            return chain;
+            return;
           }
           root.style.setProperty(
             '--up-bottom',
@@ -1797,50 +1622,7 @@ window.__ModuleLoader__.load({
           );
           if (anchorEl) anchorEl.classList.add('is-slotted');
           restoreReserved();
-          const nameLeaf = document.querySelector('.up-block .up-name');
-          const leafBox = (node) => {
-            if (!node) return null;
-            const r = node.getBoundingClientRect();
-            return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width) };
-          };
-          /* The spacer's parent may be a zero-size wrapper (display:contents or
-           * an absolutely-positioned shell); it is recorded for diagnostics only,
-           * never used for geometry. */
-          const hostRect = slot.parentElement.getBoundingClientRect();
-          stackInfo = {
-            census: censusOf(sidebarEl),
-            placed: true,
-            why: anchorKind,
-            host: {
-              tag: String(slot.parentElement.tagName || '').toLowerCase(),
-              cls:
-                typeof slot.parentElement.className === 'string'
-                  ? slot.parentElement.className.slice(0, 60)
-                  : '',
-              y: Math.round(hostRect.top),
-              w: Math.round(hostRect.width),
-              h: Math.round(hostRect.height),
-            },
-            anchor: anchorRect
-              ? {
-                  y: Math.round(anchorRect.top),
-                  w: Math.round(anchorRect.width),
-                  h: Math.round(anchorRect.height),
-                }
-              : null,
-            chips: describeChips(chipsOf(slot.parentElement)),
-            /* Numeric proof of alignment: where `记忆`'s glyph starts vs where
-             * this card's site name starts. They should match after a pass. */
-            refs: {
-              label: leafBox(labelLeaf),
-              name: leafBox(nameLeaf),
-              pad: root.style.getPropertyValue('--up-pad') || '',
-            },
-            slot: { h: cardH, y: Math.round(slotRect.top), w: Math.round(boxWidth) },
-          };
-          sidebarMetrics.footerTop = Math.round(hostRect.top);
-          sidebarMetrics.bottom = Math.round(window.innerHeight - slotRect.bottom);
-          return chain;
+          return;
         }
 
         /* Fallback: no account row and no chip stack found. Keep the old
@@ -1848,25 +1630,581 @@ window.__ModuleLoader__.load({
          * the one label it knows. */
         if (anchorEl) anchorEl.classList.remove('is-slotted');
         dropSlot();
-        stackInfo = {
-          census: censusOf(sidebarEl),
-          placed: false,
-          why: account ? 'no-slot' : stack.why,
-          host: null,
-          chips: stack.hit ? describeChips(stack.hit.chips) : [],
-          slot: null,
-        };
         const footerTop = findFooterTop(sidebarEl);
         const bottom = footerTop ? Math.max(24, Math.round(viewportH - footerTop + 10)) : 96;
         root.style.setProperty('--up-bottom', `${bottom}px`);
-        sidebarMetrics.footerTop = footerTop ? Math.round(footerTop) : null;
-        sidebarMetrics.bottom = bottom;
         reserveScrollSpace(sidebarEl, Math.max(56, blockH + 10));
-        return chain;
+        return;
       } catch (err) {
         console.error('[usage-panel] layout probe failed', err);
         return null;
       }
+    }
+
+    /* ---------------------------------------------------------- model prices */
+    const priceId = 'usage-panel-prices';
+    const priceKey = 'usage-panel.price-settings.v1';
+    function PriceIcon() {
+      return h(
+        'svg',
+        {
+          width: 18,
+          height: 18,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.8,
+          strokeLinecap: 'round',
+        },
+        h('path', { d: 'M3 4v16h18M7 15v-4m5 4V6m5 9V9' }),
+      );
+    }
+    function quoteRows(sites, rates, length, metric, search) {
+      const result = [];
+      const normalize = (text) => text.toLowerCase().replace(/[-_\s]/g, '');
+      const words = search.trim().split(/\s+/).map(normalize);
+      for (const site of sites) {
+        const [paid, credit] = walletPair(site, rates).map(Number);
+        const factor = paid > 0 && credit > 0 ? paid / credit / 100 : null;
+        for (const raw of site.rows || []) {
+          const text = normalize(`${raw.model} ${site.name} ${raw.group}`);
+          if (!words.every((w) => text.includes(w))) continue;
+          const row = { ...raw };
+          if (site.currency === 'CNY') {
+            for (const k of ['input', 'output', 'read', 'write'])
+              row[k] =
+                raw[k] == null || !site.walletScale
+                  ? null
+                  : Number((raw[k] * site.walletScale).toPrecision(12));
+          }
+          if (
+            length !== '' &&
+            ((row.min != null && length < row.min) || (row.max != null && length > row.max))
+          )
+            continue;
+          const cost = (k) =>
+            factor > 0 && row.unit === 'USD' && Number.isFinite(row[k] * factor) && row[k] != null
+              ? row[k] * factor
+              : null;
+          const values = ['input', 'output', 'read', 'write'].map(cost);
+          const score =
+            metric === 'mix'
+              ? values[0] != null && values[1] != null
+                ? values[0] * 0.9 + values[1] * 0.1
+                : null
+              : cost(metric);
+          const incomplete = /订阅组|未核实专属倍率|不含分时倍率|未计推理/.test(row.note);
+          result.push({ site, row, values, score: incomplete ? null : score });
+        }
+      }
+      return result.sort(
+        (a, b) =>
+          a.row.model.localeCompare(b.row.model) ||
+          (length === '' &&
+            ((a.row.min ?? 0) - (b.row.min ?? 0) || (a.row.max ?? Infinity) - (b.row.max ?? Infinity))) ||
+          (a.score ?? Infinity) - (b.score ?? Infinity),
+      );
+    }
+    function walletPair(s, rates) {
+      const pair = rates[s.key];
+      if (pair && pair[1] !== '' && s.currency === 'CNY' && s.walletScale && !pair[2])
+        return [pair[0], String(Number(pair[1]) * s.walletScale)];
+      return pair || ['1', String(s.credit ?? '')];
+    }
+    function walletSymbol(s) {
+      return s.currency === 'CNY' ? '¥' : '$';
+    }
+    let priceWrites = Promise.resolve();
+    function PricesPage() {
+      const [prefs, setPrefs] = useState({ urls: [], rates: {}, favorites: [] });
+      const [onlyStars, setOnlyStars] = useState(false);
+      const [ready, setReady] = useState(false);
+      const [saveState, setSaveState] = useState('正在读取设置…');
+      const revision = useRef(0);
+      const sequence = useRef(0);
+      const [sites, setSites] = useState([]);
+      const [message, setMessage] = useState('');
+      const [url, setUrl] = useState('');
+      const [search, setSearch] = useState('');
+      const [length, setLength] = useState('');
+      const [metric, setMetric] = useState('input');
+      const pageSize = 200;
+      const [limit, setLimit] = useState(pageSize);
+      const inFlight = useRef(new Map());
+      function save(next) {
+        setPrefs(next);
+        const ticket = ++sequence.current;
+        setSaveState('正在保存…');
+        priceWrites = priceWrites
+          .then(async () => {
+            const stored = await api('/price-settings', {
+              method: 'POST',
+              keepalive: true,
+              body: JSON.stringify({ ...next, revision: revision.current }),
+            });
+            revision.current = stored.revision;
+            if (ticket === sequence.current) setSaveState('已保存到本机');
+          })
+          .catch((e) => {
+            if (ticket === sequence.current) setSaveState('未保存：' + e.message);
+          });
+      }
+      function publicSite(origin) {
+        return { origin, name: new URL(origin).hostname, key: 'public:' + origin };
+      }
+      async function load(s) {
+        const pending = inFlight.current;
+        if (pending.has(s.key)) return;
+        const controller = new AbortController();
+        pending.set(s.key, controller);
+        function patch(change) {
+          if (!controller.signal.aborted)
+            setSites((old) => old.map((v) => (v.key === s.key ? { ...v, ...change } : v)));
+        }
+        patch({ busy: true, error: '', rows: [], at: null });
+        try {
+          const payload = s.id != null ? { id: s.id, origin: s.origin } : { url: s.origin };
+          patch(
+            await api('/prices', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            }),
+          );
+        } catch (e) {
+          patch({ error: e.message });
+        } finally {
+          patch({ busy: false });
+          if (pending.get(s.key) === controller) pending.delete(s.key);
+        }
+      }
+      useEffect(() => {
+        const ac = new AbortController();
+        priceWrites
+          .then(() =>
+            Promise.all([
+              api('/config', { signal: ac.signal }),
+              api('/price-settings', { signal: ac.signal }),
+            ]),
+          )
+          .then(([cfg, stored]) => {
+            if (ac.signal.aborted) return;
+            revision.current = stored.revision;
+            let initial = stored;
+            if (!stored.revision) {
+              try {
+                const old = JSON.parse(localStorage.getItem(priceKey));
+                if (
+                  Array.isArray(old?.urls) &&
+                  old.rates &&
+                  (old.urls.length || Object.keys(old.rates).length)
+                ) {
+                  initial = { ...stored, urls: old.urls, rates: old.rates };
+                }
+              } catch {
+                setMessage('无法读取旧版浏览器设置，请核对充值比例');
+              }
+            }
+            if (initial !== stored) save(initial);
+            else {
+              setPrefs(stored);
+              setSaveState(stored.revision ? '已保存到本机' : '更改后自动保存');
+            }
+            setReady(true);
+            const list = [];
+            for (const p of cfg.providers) {
+              if (p.kind === 'official' || !p.baseUrl) continue;
+              try {
+                const origin = new URL(p.baseUrl).origin;
+                list.push({
+                  origin,
+                  name: p.shortName || p.name,
+                  key: `${p.id}:${origin}`,
+                  id: p.id,
+                  kind: p.kind,
+                });
+              } catch {
+                setMessage('部分站点地址无效，请到余额设置检查');
+              }
+            }
+            for (const origin of initial.urls) list.push(publicSite(origin));
+            setSites(list);
+            list.forEach(load);
+          })
+          .catch((e) => {
+            if (!ac.signal.aborted) setSaveState('读取失败：' + e.message);
+          });
+        return () => {
+          ac.abort();
+          inFlight.current.forEach((c) => c.abort());
+          inFlight.current.clear();
+        };
+      }, []);
+      function add(e) {
+        e.preventDefault();
+        try {
+          const u = new URL(url.includes('://') ? url.trim() : 'https://' + url.trim());
+          if (
+            u.protocol !== 'https:' ||
+            u.port ||
+            u.username ||
+            u.password ||
+            u.pathname !== '/' ||
+            u.search ||
+            u.hash
+          )
+            throw new Error();
+          const s = publicSite(u.origin);
+          if (sites.some((v) => v.key === s.key)) return setMessage('该公开站点已添加');
+          save({ ...prefs, urls: [...prefs.urls, s.origin] });
+          setSites((old) => [...old, s]);
+          load(s);
+          setUrl('');
+        } catch {
+          setMessage('请输入官网域名或 HTTPS 根地址，例如 https://example.com');
+        }
+      }
+      function remove(s) {
+        inFlight.current.get(s.key)?.abort();
+        inFlight.current.delete(s.key);
+        const rates = { ...prefs.rates };
+        delete rates[s.key];
+        save({ ...prefs, rates, urls: prefs.urls.filter((v) => v !== s.origin) });
+        setSites((old) => old.filter((v) => v.key !== s.key));
+      }
+      function rateInput(s, i) {
+        const pair = walletPair(s, prefs.rates);
+        return h('input', {
+          type: 'number',
+          min: 0,
+          step: 'any',
+          disabled: !s.currency,
+          value: pair[i],
+          placeholder: i ? '到账' : '实付',
+          'aria-label': s.name + (i ? '钱包到账 ' + walletSymbol(s) : '实付人民币'),
+          onChange: (e) => {
+            const next = [...pair];
+            next[i] = e.target.value;
+            next[2] = s.currency;
+            save({ ...prefs, rates: { ...prefs.rates, [s.key]: next } });
+          },
+        });
+      }
+      function offerKey(site, row) {
+        return 'offer:' + JSON.stringify([site.key, row.model, row.group, row.min ?? null, row.max ?? null]);
+      }
+      const stars = React.useMemo(
+        () => new Set(prefs.favorites.filter((k) => k.startsWith('offer:['))),
+        [prefs.favorites],
+      );
+      const legacy = prefs.favorites.filter((k) => !stars.has(k));
+      function offerLabel(key) {
+        try {
+          const [id, model, group, min, max] = JSON.parse(key.slice(6));
+          const name = sites.find((s) => s.key === id)?.name || id;
+          return `${name} · ${model} · ${group} · ${min ?? 0}–${max ?? '∞'}`;
+        } catch {
+          return '未知报价';
+        }
+      }
+      function toggleStar(key, model) {
+        const next = new Set(prefs.favorites);
+        if (next.has(key)) next.delete(key);
+        else {
+          next.delete(model);
+          next.add(key);
+        }
+        save({ ...prefs, favorites: [...next] });
+      }
+      function switchView(starred) {
+        setOnlyStars(starred);
+        setSearch('');
+        setLimit(pageSize);
+      }
+      const rows = React.useMemo(() => {
+        const matches = quoteRows(sites, prefs.rates, length, metric, search);
+        return onlyStars ? matches.filter(({ site, row }) => stars.has(offerKey(site, row))) : matches;
+      }, [sites, prefs.rates, length, metric, search, onlyStars, stars]);
+      if (!ready) return h('section', { style: { padding: 24 }, role: 'status' }, saveState);
+      const fmt = (n) => (n == null ? '—' : '¥' + Number(n.toPrecision(6)));
+      const btn = (label, onClick, disabled) => h('button', { type: 'button', onClick, disabled }, label);
+      return h(
+        'section',
+        { className: 'up-prices' },
+        h(
+          'style',
+          null,
+          `
+          .up-prices{height:100%;min-width:0;flex:1;overflow:auto;padding:clamp(10px,1.5vw,22px);box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.6}
+          .up-prices :is(header,form,article,nav){display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:10px 0}
+          .up-prices :is(input,select,button){font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1);border:1px solid color-mix(in srgb,currentColor 18%,transparent);padding:5px 10px;border-radius:8px;min-width:0}
+          .up-prices button{cursor:pointer}.up-prices button:disabled{opacity:.5}.up-prices button:hover,.up-prices form button{background:#087c70;color:white}
+          .up-prices input{box-sizing:border-box;max-width:100%;min-height:40px;font-size:15px}.up-prices article input{width:125px}.up-prices form input{width:420px}.up-prices nav input[type=search]{width:300px}.up-prices small{opacity:.75;font-size:12px}.up-prices strong{color:light-dark(#007569,#52d8bc)}
+          .up-prices article,.up-prices td{border-bottom:1px solid color-mix(in srgb,currentColor 11%,transparent);padding:8px 0}
+          .up-prices table{width:100%;border-spacing:0;font-variant-numeric:tabular-nums;font-size:13px}.up-prices :is(th,td){text-align:right;white-space:nowrap;padding:10px}
+          .up-prices .up-star{font-size:21px;line-height:1;border:none;background:transparent;color:inherit;opacity:.65}.up-prices .up-star[aria-pressed=true],.up-prices .up-star:hover{color:#d89412;opacity:1}.up-prices nav button[aria-pressed=true]{background:#087c70;color:white}.up-prices tr>:nth-child(4){text-align:left}
+          .up-prices th{position:sticky;top:0;background:var(--dsw-alias-bg-layer-1,Canvas);z-index:1}.up-prices tr>:nth-child(-n+3){text-align:left}.up-prices tbody tr:hover{background:#10998710}
+        `,
+        ),
+        h(
+          'header',
+          null,
+          h('h2', { style: { fontSize: 23, margin: 0 } }, '模型比价'),
+          h('small', { style: { flex: 1 } }, '人民币 / 万 Token · 分组倍率已计入'),
+          btn(
+            '刷新价格',
+            () => sites.forEach(load),
+            sites.some((s) => s.busy),
+          ),
+        ),
+        h(
+          'form',
+          { onSubmit: add },
+          h('input', {
+            required: true,
+            value: url,
+            placeholder: '输入官网域名，仅查询公开价目',
+            onChange: (e) => {
+              setMessage('');
+              setUrl(e.target.value);
+            },
+          }),
+          h('button', null, '添加并查价'),
+        ),
+        message && h('p', { role: 'alert' }, message),
+        h(
+          'details',
+          { open: true },
+          h('summary', { style: { cursor: 'pointer' } }, `站点与充值换算 · ${sites.length} 站`),
+          h(
+            'small',
+            null,
+            '左边填实际支付的人民币，右边按标注币种填到账金额。设置仅保存在本机。未填时只显示原价，不参与人民币排序。',
+          ),
+          sites.map((s) =>
+            h(
+              'article',
+              { key: s.key },
+              h(
+                'div',
+                { style: { minWidth: 170, flex: 1 } },
+                h('b', null, s.name),
+                h('br'),
+                h(
+                  'small',
+                  null,
+                  `${s.kind || '自动识别'} · ${s.id == null ? '公开' : '余额站点'} · ${s.origin}`,
+                ),
+              ),
+              '实付人民币 ¥',
+              rateInput(s, 0),
+              s.currency === 'CNY'
+                ? '→ 钱包到账 ¥'
+                : s.currency === 'USD'
+                  ? '→ 钱包到账 $'
+                  : s.currency
+                    ? '→ 接口额度 $'
+                    : '→ 钱包到账',
+              rateInput(s, 1),
+              h(
+                'small',
+                { style: { flex: 1, minWidth: 140 } },
+                s.busy
+                  ? '查询中…'
+                  : s.error ||
+                      (s.currency === 'CNY' && !s.walletScale
+                        ? '缺少人民币显示系数'
+                        : `${s.rows?.length || 0} 条报价 ${s.at ? new Date(s.at).toLocaleTimeString() : ''}`),
+              ),
+              btn('刷新', () => load(s), s.busy),
+              s.id == null && btn('移除', () => remove(s)),
+            ),
+          ),
+        ),
+        h(
+          'nav',
+          null,
+          h(
+            'button',
+            { type: 'button', 'aria-pressed': !onlyStars, onClick: () => switchView(false) },
+            '全部模型',
+          ),
+          h(
+            'button',
+            { type: 'button', 'aria-pressed': onlyStars, onClick: () => switchView(true) },
+            `★ 收藏夹 (${stars.size})`,
+          ),
+          h('small', { role: 'status' }, saveState),
+          saveState.startsWith('未保存') && btn('重试保存', () => save(prefs)),
+          legacy.length > 0 &&
+            h(
+              'div',
+              { style: { flexBasis: '100%' } },
+              '旧收藏待选：点击模型名，再点具体报价的 ☆。',
+              legacy.map((model) =>
+                h(
+                  'span',
+                  { key: model },
+                  btn(model, () => {
+                    switchView(false);
+                    setLength('');
+                    setSearch(model);
+                  }),
+                  btn('移除提示', () => toggleStar(model)),
+                ),
+              ),
+            ),
+          onlyStars &&
+            stars.size > 0 &&
+            h(
+              'div',
+              { style: { flexBasis: '100%' } },
+              Array.from(stars, (key) =>
+                h(
+                  'button',
+                  {
+                    key,
+                    type: 'button',
+                    title: '取消收藏 ' + offerLabel(key),
+                    onClick: () => toggleStar(key),
+                  },
+                  offerLabel(key) + ' ×',
+                ),
+              ),
+            ),
+        ),
+        h(
+          'nav',
+          null,
+          h('input', {
+            type: 'search',
+            placeholder: '搜索模型、站点或分组',
+            value: search,
+            onChange: (e) => {
+              setSearch(e.target.value);
+              setLimit(pageSize);
+            },
+          }),
+          h('input', {
+            type: 'number',
+            min: 0,
+            placeholder: '输入长度（Token）',
+            value: length,
+            onChange: (e) => setLength(e.target.value),
+          }),
+          h(
+            'select',
+            { 'aria-label': '同模型排序', value: metric, onChange: (e) => setMetric(e.target.value) },
+            Object.entries({
+              input: '输入价',
+              output: '输出价',
+              read: '缓存读',
+              write: '缓存写',
+              mix: '90% 输入 + 10% 输出',
+            }).map(([k, v]) => h('option', { key: k, value: k }, v)),
+          ),
+          h(
+            'small',
+            null,
+            `${rows.length} 条 · ${length === '' ? '同模型按区间分别排序，填入长度可跨档比价' : '同模型低价优先'}`,
+          ),
+        ),
+        h(
+          'div',
+          { style: { overflow: 'auto', maxHeight: '84vh' } },
+          h(
+            'table',
+            null,
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                [
+                  '收藏',
+                  '模型 / 输入区间',
+                  '站点',
+                  '分组 × 倍率',
+                  '输入',
+                  '输出',
+                  '缓存读',
+                  '缓存写',
+                  '排序价',
+                  '说明',
+                ].map((k) => h('th', { key: k }, k)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows
+                .slice(0, limit)
+                .map(({ site: s, row: r, values, score }, i) =>
+                  h(
+                    'tr',
+                    { key: i },
+                    h(
+                      'td',
+                      null,
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'up-star',
+                          'aria-pressed': stars.has(offerKey(s, r)),
+                          'aria-label':
+                            (stars.has(offerKey(s, r)) ? '取消收藏 ' : '收藏 ') + offerLabel(offerKey(s, r)),
+                          title: '只收藏这条报价',
+                          onClick: () => toggleStar(offerKey(s, r), r.model),
+                        },
+                        stars.has(offerKey(s, r)) ? '★' : '☆',
+                      ),
+                    ),
+                    h(
+                      'td',
+                      null,
+                      h('b', null, r.model),
+                      h('br'),
+                      h(
+                        'small',
+                        null,
+                        r.min == null && r.max == null ? '未分档' : `${r.min ?? 0} – ${r.max ?? '∞'}`,
+                      ),
+                    ),
+                    h('td', null, s.name, h('br'), h('small', null, r.source)),
+                    h('td', null, `${r.group} × ${r.ratio ?? '—'}`),
+                    ...values.map((v, j) => h('td', { key: j }, fmt(v))),
+                    h('td', null, h('strong', null, fmt(score))),
+                    h(
+                      'td',
+                      null,
+                      r.note,
+                      h('br'),
+                      h(
+                        'small',
+                        null,
+                        `站内 ${walletSymbol(s)}/百万 · 入 ${r.input ?? '—'} / 出 ${r.output ?? '—'}`,
+                      ),
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        ),
+        !rows.length &&
+          h(
+            'p',
+            null,
+            onlyStars && !stars.size
+              ? '收藏夹为空。去「全部模型」点击 ☆，只收藏所选站点、分组和输入区间的报价。'
+              : sites.some((s) => s.busy)
+                ? '正在读取站点价目…'
+                : '暂无匹配报价，请检查站点状态或筛选条件。',
+          ),
+        rows.length > limit &&
+          btn(`再显示 ${Math.min(pageSize, rows.length - limit)} 条`, () => setLimit(limit + pageSize)),
+      );
     }
 
     /* ---------------------------------------------------------- registration */
@@ -1904,6 +2242,10 @@ window.__ModuleLoader__.load({
             ctx.slots.register({ name: 'shell.overlay', id: 'usage-panel', order: 18 }, UsageBlock),
           );
 
+          ctx.slots.inject('sidebar.panellist', () =>
+            ctx.slots.register({ name: 'sidebar.panellist', id: priceId, order: 8, label: '模型比价' }, PriceIcon),
+          );
+          ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: priceId }, PricesPage));
           ctx.slots.inject('settings.section', () =>
             ctx.slots.register(
               { name: 'settings.section', id: 'usage-panel', order: 55, label: 'Usage 面板' },

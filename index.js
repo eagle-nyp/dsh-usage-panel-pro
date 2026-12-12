@@ -6,10 +6,12 @@
  *  - poll each provider (DeepSeek official key, new-api style relays) on a timer
  *  - derive "spent today" for the official key from balance samples (the official API
  *    exposes balance only, so spend is the drop between samples)
+ *  - query relay pricing and persist local comparison preferences
  *  - expose it all to the sidebar UI through a small HTTP surface under /plugin/usage-panel
  */
 
 import fs from 'node:fs';
+import { queryPrices } from './prices.js';
 import path from 'node:path';
 import os from 'node:os';
 import { protectPassword, unprotectPassword } from './secret-store.js';
@@ -1034,6 +1036,18 @@ function sendJson(res, status, value) {
   res.end(text);
 }
 
+function validPricePrefs(p) {
+  if (!Array.isArray(p?.urls) || !Array.isArray(p.favorites) || !p.rates ||
+      typeof p.rates !== 'object' || Array.isArray(p.rates)) return false;
+  return p.urls.every(v => {
+    try { const u = new URL(v); return u.protocol === 'https:' && !u.port && u.origin === v; }
+    catch { return false; }
+  }) && p.favorites.every(v => typeof v === 'string' && v.trim() && v.length <= (v.startsWith('offer:[') ? 4096 : 512)) &&
+    Object.entries(p.rates).every(([key,pair]) => key.includes(':https://') && Array.isArray(pair) &&
+      [2,3].includes(pair.length) && pair.slice(0,2).every(n => ['string','number'].includes(typeof n) && Number.isFinite(Number(n))) &&
+      (pair.length === 2 || typeof pair[2] === 'string'));
+}
+
 function publicConfig(config) {
   return {
     intervalSeconds: config.intervalSeconds,
@@ -1093,11 +1107,6 @@ async function mergeSecrets(next, current) {
 export const inject = ['webServer'];
 
 export function apply(ctx) {
-  /**
-   * Last geometry report posted by the browser half. Kept in memory only: it is
-   * a debugging channel for the overlay block's placement, not user data.
-   */
-  let clientReport = null;
   const store = createHostState(ctx);
 
   /* The account service is registered asynchronously (it waits for the stored
@@ -1177,11 +1186,7 @@ export function apply(ctx) {
          * JSON-only writes (a cross-site form cannot send that content type). */
         const url = new URL(req.url || '/', 'http://127.0.0.1');
         const sub = url.pathname.slice(ROUTE_PREFIX.length) || '/';
-        /* `/report` is the layout diagnostic: geometry only, no balances and no
-         * tokens. It stays readable from local tooling (curl) so a broken layout
-         * is still debuggable when the host's own auth is what answers first. A
-         * browser page is still refused by the same-origin test below. */
-        if (sub !== '/report' && hostRejects(ctx, req)) {
+        if (hostRejects(ctx, req)) {
           sendJson(res, 403, { error: 'forbidden' });
           return;
         }
@@ -1198,6 +1203,35 @@ export function apply(ctx) {
           }
           if (method === 'POST' && !String(req.headers['content-type'] || '').toLowerCase().includes('application/json')) {
             sendJson(res, 415, { error: '需要 application/json' });
+            return;
+          }
+          if (sub === '/price-settings' && ['GET','POST'].includes(method)) {
+            const file = path.join(dataDir(), 'price-settings.json');
+            const body = method === 'POST' ? await readBody(req) : null;
+            const current = fs.existsSync(file) ? readJson(file, null) : { revision: 0, urls: [], rates: {}, favorites: [] };
+            if (!current || !Number.isSafeInteger(current.revision) || !validPricePrefs(current)) {
+              return sendJson(res, 500, { error: '比价设置读取失败，已保留原文件' });
+            }
+            if (method === 'GET') return sendJson(res, 200, current);
+            if (!validPricePrefs(body)) return sendJson(res, 400, { error: '比价设置格式无效' });
+            if (body.revision !== current.revision) return sendJson(res, 409, { error: '其他窗口已更新设置，请重新打开比价页' });
+            const next = { revision: current.revision + 1, urls: [...new Set(body.urls)], rates: body.rates, favorites: [...new Set(body.favorites)] };
+            try { writeJson(file, next); } catch { return sendJson(res, 500, { error: '比价设置写入失败，请检查本机存储' }); }
+            return sendJson(res, 200, next);
+          }
+          if (method === 'POST' && sub === '/prices') {
+            const body = await readBody(req);
+            const result = await queryPrices(body, store.config.providers, newApiHeaders);
+            if (!result.error) {
+              const defaults = path.join(dataDir(), 'price-defaults.json');
+              if (fs.existsSync(defaults)) {
+                try {
+                  const entry = JSON.parse(fs.readFileSync(defaults, 'utf8'))[result.origin];
+                  if (entry?.currency === result.currency && Number.isFinite(entry.credit) && entry.credit > 0) result.credit = entry.credit;
+                } catch { /* optional per-machine recharge defaults */ }
+              }
+            }
+            sendJson(res, result.error ? 422 : 200, result);
             return;
           }
           if (method === 'POST' && sub === '/refresh') {
@@ -1227,16 +1261,6 @@ export function apply(ctx) {
             const provider = normalizeConfig(merged).providers[0];
             const result = await store.refreshProvider(provider, { draft: true });
             sendJson(res, 200, result);
-            return;
-          }
-          if (method === 'POST' && sub === '/report') {
-            const body = await readBody(req);
-            clientReport = { at: new Date().toISOString(), ...(body || {}) };
-            sendJson(res, 200, { ok: true });
-            return;
-          }
-          if (method === 'GET' && sub === '/report') {
-            sendJson(res, 200, clientReport || null);
             return;
           }
           sendJson(res, 404, { error: 'not found' });

@@ -48,6 +48,21 @@ async function withFixture(fn, providers = []) {
   const f = fixture(providers);
   try { await fn(f); } finally { f.cleanup(); }
 }
+test('price preferences persist separately and reject stale or invalid updates', () => withFixture(async f => {
+  const before = f.readConfig();
+  const url = 'https://example.com';
+  const data = { revision: 0, favorites: ['gpt-6.3-astra'], urls: [url], rates: { ['public:' + url]: ['1','10','USD'] } };
+  const get = () => f.request('/price-settings');
+  assert.equal((await get()).result.revision, 0);
+  assert.equal((await f.request('/price-settings',data)).statusCode, 200);
+  const saved = { ...data, revision: 1 };
+  assert.deepEqual(JSON.parse(readFileSync(join(f.home,'usage-panel-pro','price-settings.json'),'utf8')), saved);
+  assert.equal((await f.request('/price-settings',data)).statusCode, 409);
+  assert.equal((await f.request('/price-settings',{...saved,urls:['https://example.com/?private=1']})).statusCode, 400);
+  assert.deepEqual((await get()).result, saved);
+  assert.deepEqual(f.readConfig(), before);
+}));
+
 async function mockedFetch(run, responder) {
   const oldFetch = globalThis.fetch;
   const calls = [];

@@ -1,9 +1,9 @@
 {
   "name": "dsh-usage-panel-pro",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "DSH usage panel with Sub2API balance support and provider controls.",
+  "description": "DSH sidebar balances and model price comparison for New API and Sub2API relays.",
   "license": "MIT",
   "author": "InkiChang",
   "homepage": "https://github.com/eagle-nyp/dsh-usage-panel-pro#readme",
@@ -34,6 +34,9 @@
     "client.js",
     "cordis.patch.yml",
     "secret-store.js",
+    "prices.js",
+    "new-prices.js",
+    "sub-prices.js",
     "locale/*.json",
     "icon.svg"
   ],

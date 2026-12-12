@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Usage Panel",
-    "description": "Keeps balances and today's spend for the official key and relay sites in the sidebar, with a colour cue during peak hours."
+    "description": "Sidebar balances and relay price comparisons in CNY per 10,000 tokens, with group rates, context tiers and saved quotes."
   }
 }
