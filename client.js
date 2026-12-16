@@ -3,7 +3,7 @@
  *
  * Client slots:
  *  - sidebar.panellist + main -> price comparison and saved offers
- *  - shell.overlay  -> the always-on usage block at the sidebar foot (fixed position)
+ *  - settings.launcher -> native account menu and balance; shell.bottom fallback
  *  - settings.section -> the configuration page
  *
  * All numbers come from the plugin backend over /plugin/usage-panel/*.
@@ -48,104 +48,49 @@ window.__ModuleLoader__.load({
     /* -------------------------------------------------------------- styles */
 
     const CSS = `
-.up-layer { pointer-events: none; }
-.up-anchor {
-  position: fixed; left: var(--up-x, 9px); bottom: var(--up-bottom, 96px);
-  width: var(--up-w, 214px); z-index: 30;
-  pointer-events: auto; font-size: 11px; line-height: 15px;
-  color: var(--dsw-alias-label-primary);
-  font-family: inherit;
+.up-ticker {
+  display: flex; align-items: center; gap: 12px; overflow: hidden;
+  width: 100%; min-width: 0; height: 24px; box-sizing: border-box;
+  padding: 0 14px; border: 0; border-top: 1px solid var(--dsw-alias-border-l1);
+  background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer;
+  font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  -webkit-app-region: no-drag;
 }
-.up-block {
-  position: relative;
-  background: var(--up-plate, var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base)));
-  border: 0; padding: 2px 0;
-  cursor: default; outline: none;
-  transition: background-color .18s ease;
+.up-ticker:hover, .up-ticker[aria-expanded="true"] { background: var(--dsw-alias-bg-layer-2); }
+.up-ticker:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.up-reading { display: flex; align-items: baseline; min-width: 0; gap: 10px; }
+.up-site, .up-today, .up-amount { overflow: hidden; text-overflow: ellipsis; }
+.up-site { max-width: 28vw; }
+.up-amount { flex: none; font-weight: 600; }
+.up-today, .up-counter { color: var(--dsw-alias-label-secondary); }
+.up-counter { margin-inline-start: auto; flex: none; font-size: 11px; }
+.up-account-row { display: flex; align-items: center; width: 100%; min-width: 0; gap: 4px; }
+.up-native-account { display: flex; flex: 1 1 0; min-width: 0; }
+.up-ticker.up-compact {
+  flex: 0 1 108px; max-width: 47%; height: 34px; padding: 0 6px;
+  border: 0; border-radius: 7px; justify-content: flex-end;
 }
-.up-anchor::before {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 18px;
-  background: linear-gradient(to bottom, transparent, var(--up-plate, var(--dsw-specific-sidebar-fill, var(--dsw-alias-base))));
-  pointer-events: none;
+.up-compact .up-reading { width: 100%; justify-content: flex-end; gap: 5px; }
+.up-compact .up-site { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.up-compact .up-amount { max-width: calc(100% - 5px); }
+@keyframes up-slide-in { from { transform: translateX(32px); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .up-reading.is-rotating { animation: up-slide-in 420ms ease-out; }
 }
-/* Embedded mode: the card is moved into the sidebar's own chip stack, so it is
-   laid out by the host instead of floating above it. Nothing can be painted
-   underneath it any more, which is what the overlay could never guarantee. */
-/* Slot mode: the card still floats (the host's chip stack is not ours to fill
-   with a React node), but a spacer inside that footer reserves exactly its
-   height, so the chips are laid out below it instead of under it. No border:
-   it has to read like the neighbouring chips, not like a panel on top of them. */
-.up-anchor.is-slotted::before { display: none; }
-.up-anchor.is-detached { visibility: hidden; pointer-events: none; }
-.up-anchor.is-slotted .up-block { border: 0; border-radius: 6px; }
-/* Text inset is matched to the neighbouring chip's own glyph box, measured at
-   runtime, so the card's first character lines up with the 记忆 label instead
-   of the column edge. */
-.up-anchor.is-slotted .up-face,
-.up-anchor.is-slotted .up-foot {
-  padding-left: var(--up-pad, 9px);
-  padding-right: var(--up-pad, 9px);
-}
-.up-anchor.is-embedded {  position: static; left: auto; bottom: auto;
-  width: 100%; max-width: none; z-index: auto;
-  margin: 0 0 4px;
-}
-.up-anchor.is-embedded::before { display: none; }
-.up-anchor.is-embedded .up-block {
-  border-radius: 7px;
-  padding: 1px 0;
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-secondary) 15%, transparent);
-}
-.up-anchor.is-embedded .up-face { padding: 4px 8px 2px; }
-.up-anchor.is-embedded .up-foot { padding: 0 8px 4px; }
-.up-block.is-error .up-balance { color: var(--dsw-alias-label-secondary); }
-.up-face {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 6px; padding: 6px 9px 5px; min-width: 0;
-}
-.up-who { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
-.up-badge {
-  flex: none; font-size: 10px; line-height: 13px; font-weight: 600; letter-spacing: .04em;
-  padding: 0 3px; border-radius: 3px;
-  color: var(--dsw-alias-label-secondary);
-  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 12%, transparent);
-}
-.up-badge.is-peak {
-  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 86%, var(--dsw-alias-label-primary));
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent);
-}
-.up-badge.is-off {
-  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 82%, var(--dsw-alias-label-primary));
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 15%, transparent);
-}
-.up-name {
-  font-size: 11px; line-height: 15px; color: var(--dsw-alias-label-secondary);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0;
-}
-.up-flag {
-  flex: none; font-size: 11px; line-height: 13px; padding: 0 3px; border-radius: 3px;
-  color: var(--dsw-alias-state-error-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
-}
-.up-figures { display: flex; align-items: baseline; gap: 6px; flex: none; }
-.up-balance {
-  font-size: 15px; line-height: 20px; font-weight: 500; letter-spacing: -.01em;
-  font-variant-numeric: tabular-nums;
-}
-.up-spent { font-size: 11px; line-height: 15px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
-.up-spent b { color: var(--dsw-alias-label-primary); font-weight: 500; }
+@media (max-width: 420px) { .up-today, .up-stamp { display: none; } }
+.up-message { overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }
 .up-foot {
-  display: flex; align-items: center; gap: 6px; padding: 0 8px 5px 9px; min-width: 0;
+  display: flex; align-items: center; gap: 6px; padding-top: 8px; min-width: 0;
 }
-.up-dots { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-.up-dots button { width: 20px; height: 16px; display: inline-flex; align-items: center; justify-content: center; border: 0; padding: 0; border-radius: 3px; background: none; cursor: pointer; }
+.up-dots { display: inline-flex; align-items: center; gap: 2px; min-width: 20px; overflow-x: auto; scrollbar-width: none; }
+.up-dots button { flex: none; width: 20px; height: 16px; display: inline-flex; align-items: center; justify-content: center; border: 0; padding: 0; border-radius: 3px; background: none; cursor: pointer; }
 .up-dots button::after { content: ''; width: 14px; height: 4px; border-radius: 2px; background: var(--dsw-alias-border-l2); }
 .up-dots button.on::after, .up-dots button:hover::after, .up-dots button:focus-visible::after { background: var(--dsw-alias-brand-primary); }
-.up-dots button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.up-dots button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
 .up-when {
   font: inherit; font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-secondary);
-  flex: none; background: none; border: 0; padding: 0; cursor: pointer;
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: none; border: 0; padding: 0; cursor: pointer;
 }
 .up-when:hover { color: var(--dsw-alias-brand-primary); text-decoration: underline; }
 .up-when:disabled { cursor: default; text-decoration: none; }
@@ -155,16 +100,16 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-secondary); cursor: pointer; flex: none; text-decoration: none;
 }
 .up-btn:hover { color: var(--dsw-alias-brand-primary); }
-.up-anchor:hover .up-when, .up-anchor:focus-within .up-when { display: none; }
-
 .up-pop {
-  position: absolute; left: calc(100% + 12px); bottom: 0; width: 210px;
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box;
+  bottom: 30px; left: 8px; white-space: normal; text-align: start; -webkit-app-region: no-drag;
+  width: min(260px, 100vw - 16px); max-height: calc(100vh - 38px); overflow: auto;
+  bottom: calc(anchor(top, 24px) + 6px);
+  font-size: 11px; line-height: 15px; color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-overlay); border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 10px; padding: 8px 10px 7px; z-index: 31;
   box-shadow: 0 8px 24px rgba(16,24,40,.12);
-  display: none;
 }
-.up-anchor:hover .up-pop, .up-anchor:focus-within .up-pop { display: block; }
 .up-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 5px; }
 .up-pop-title { font-size: 12px; line-height: 18px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .up-pop-tag {
@@ -375,8 +320,8 @@ window.__ModuleLoader__.load({
         : `今日与本月均来自站点统计 · ${provider.updatedAt || state.refreshedAt || '—'} 读数`;
 
       return h(
-        'div',
-        { className: 'up-pop' },
+        React.Fragment,
+        null,
         h(
           'div',
           { className: 'up-pop-head' },
@@ -388,360 +333,198 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /* The card's own 「设置」 button opens a panel this plugin owns outright.
-       The host settings dialog is shell chrome with no public "open" call, so
-       reaching it meant clicking a DOM node whose label and structure belong to
-       someone else — it broke as soon as the trigger row changed. */
-    let openOverlay = null;
+    // The account launcher is a single seat, not an HOC. Only compose the
+    // known, stateless registration; never copy account data or edit host DOM.
+    function installBalance(slots) {
+      const key = 'settings.launcher';
+      const fallback = () => slots.inject('shell.bottom', () =>
+        slots.register({ name: 'shell.bottom' }, BalanceTicker));
+      if (!['entries', 'entriesOfSlot', 'subscribe'].every((k) => typeof slots[k] === 'function')) return fallback();
+      let native, rejected, disposeRow, disposeBar, stopped = false, queued = false;
+      function AccountRow(props) {
+        if (!native) return null;
+        const menu = h(native.component, props);
+        if (!props.wide) return menu;
+        return h('div', { className: 'up-account-row' },
+          h('div', { className: 'up-native-account' }, menu),
+          h(BalanceTicker, { compact: true, useDocumentPortal: props.useDocumentPortal }));
+      }
+      function sync() {
+        queued = false;
+        if (stopped) return;
+        const others = slots.entries(key).filter((entry) => entry.component !== AccountRow);
+        const candidate = others.length === 1 ? others[0] : null;
+        const compatible = candidate?.locale === 'settings.account' && typeof candidate.inject === 'function'
+          && typeof candidate.component === 'function' && !candidate.children && !candidate.store
+          && (candidate.options.priority ?? 0) === 0;
+        const active = slots.entriesOfSlot(key)[0];
+        if (disposeRow && compatible && native === candidate && active?.component === AccountRow) return;
+        if (disposeRow && native === candidate && active?.component !== AccountRow) rejected = candidate;
+        disposeRow?.();
+        disposeRow = undefined;
+        if (compatible && candidate !== rejected && slots.entriesOfSlot(key)[0] === candidate) {
+          native = candidate;
+          try {
+            disposeRow = slots.register({ name: key, priority: -1, locale: native.locale, inject: native.inject }, AccountRow);
+          } catch {
+            rejected = candidate;
+            console.warn('[usage-panel] Account integration unavailable; using bottom bar.');
+          }
+        }
+        if (disposeRow) {
+          disposeBar?.();
+          disposeBar = undefined;
+        } else {
+          native = undefined;
+          disposeBar ??= fallback();
+        }
+      }
+      const unsubscribe = slots.subscribe(key, () => {
+        if (!queued && !stopped) { queued = true; queueMicrotask(sync); }
+      });
+      sync();
+      return () => { stopped = true; unsubscribe(); disposeRow?.(); disposeBar?.(); };
+    }
 
-    function UsageBlock(props) {
+    function BalanceTicker(props) {
       const { state, error, refresh, refreshing } = useUsage();
       const [index, setIndex] = useState(0);
       const [settingsOpen, setSettingsOpen] = useState(false);
-      /* Hovering opens the detail popup, so the rotation has to stop while the
-         pointer (or keyboard focus) is on the block — otherwise the popup would
-         swap sites underneath the reader. */
-      const [paused, setPaused] = useState(false);
-
-      useEffect(() => {
-        ensureStyle();
-        measureSidebar();
-        // The session list mounts after this overlay, so the first pass can
-        // measure a column whose scroll box does not exist yet; retry after it
-        // settles, otherwise the card keeps covering the last rows.
-        const settleA = setTimeout(measureSidebar, 260);
-        const settleB = setTimeout(measureSidebar, 1500);
-        // Theme switches and window resizes move the block and change the colours
-        // behind it, so geometry is re-measured instead of assumed stable.
-        let frame = 0;
-        const resample = () => {
-          if (frame) return;
-          frame = window.requestAnimationFrame(() => {
-            frame = 0;
-            measureSidebar();
-          });
-        };
-        const observer =
-          typeof MutationObserver === 'function' ? new MutationObserver(resample) : null;
-        if (observer) {
-          observer.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ['style', 'class', 'data-theme', 'data-color-scheme'],
-          });
-          if (document.body) {
-            observer.observe(document.body, {
-              attributes: true,
-              attributeFilter: ['style', 'class'],
-            });
-          }
-        }
-        const scheme =
-          typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
-        if (scheme && scheme.addEventListener) scheme.addEventListener('change', resample);
-
-        window.addEventListener('resize', resample, { passive: true });
-        /* A window resize is not the only thing that moves the sidebar: the
-         * UI scale setting and the sidebar drag handle change its width with no
-         * resize event at all. Watching the sidebar's own box (and the root, for
-         * scale changes) is what turns those into a re-measure. */
-        let boxObserver = null;
-        if (typeof ResizeObserver === 'function') {
-          boxObserver = new ResizeObserver(resample);
-          try {
-            /* Only the root: observing body would fire on every streaming
-             * message as the conversation column grows. The sidebar's own width
-             * change is caught by the drift check below instead. */
-            boxObserver.observe(document.documentElement);
-          } catch (err) {
-            console.error('[usage-panel] resize observe failed', err);
-          }
-        }
-        /* Keep the card glued to its reserved slot.
-         *
-         * One-shot measurement is not enough: the footer re-lays out for a few
-         * frames after the spacer is inserted (and again on every UI-scale or
-         * rail-width change), so a bottom offset captured mid-flight leaves the
-         * card a dozen pixels off — visible as overlap with whatever sits below.
-         * Copying the slot's rectangle on a short tick makes the card follow the
-         * slot instead of a snapshot of where the slot used to be. */
-        let syncTick = 0;
-        let lastColumnWidth = 0;
-        const keep = setInterval(() => {
-          syncTick += 1;
-          const anchor = document.querySelector('.up-anchor');
-          const slotted = Boolean(anchor && anchor.classList.contains('is-slotted'));
-          if (slotted && slotEl && slotEl.isConnected) {
-            const rect = slotEl.getBoundingClientRect();
-            if (rect.height > 0) {
-              const bottom = Math.max(4, Math.round(window.innerHeight - rect.bottom));
-              document.documentElement.style.setProperty('--up-bottom', `${bottom}px`);
-              /* Width and left come from the sidebar column, never from the
-               * spacer's own box: in fullscreen the footer container can span
-               * the whole window, and copying its width stretched the card over
-               * the composer. Only the vertical offset is the spacer's job. */
-              if (boxGeom) {
-                const width = Math.max(160, Math.min(boxGeom.width, Math.round(rect.width) || boxGeom.width));
-                document.documentElement.style.setProperty('--up-w', `${width}px`);
-                document.documentElement.style.setProperty('--up-x', `${boxGeom.left}px`);
-              }
-              anchor.classList.remove('is-detached');
-            }
-          } else if (anchor) {
-            /* No slot: rather than float at a guessed offset (which lands on the
-             * composer at some window sizes), hide until placement is possible
-             * again. */
-            anchor.classList.add('is-detached');
-          }
-          if (syncTick % 5 !== 0) return;
-          const stale = !slotEl || !slotEl.isConnected;
-          const drifted =
-            slotted &&
-            slotEl &&
-            Math.abs(
-              (document.querySelector('.up-block')?.getBoundingClientRect().height || 0) -
-                slotEl.getBoundingClientRect().height,
-            ) > 2;
-          const column = sidebarEl ? sidebarEl.getBoundingClientRect().width : 0;
-          const resized = lastColumnWidth > 0 && Math.abs(column - lastColumnWidth) > 2;
-          /* Hidden because the column collapsed, or because no slot was found:
-           * as soon as the column is wide enough, try to place the card again. */
-          const hidden = anchor && anchor.classList.contains('is-detached');
-          const canRecover = hidden && (column === 0 || column >= MIN_CARD_WIDTH);
-          if (stale || drifted || resized || canRecover) measureSidebar();
-          lastColumnWidth = column;
-        }, 200);
-        return () => {
-          clearInterval(keep);
-          if (boxObserver) boxObserver.disconnect();
-          clearTimeout(settleA);
-          clearTimeout(settleB);
-          if (frame) window.cancelAnimationFrame(frame);
-          if (observer) observer.disconnect();
-          if (scheme && scheme.removeEventListener) scheme.removeEventListener('change', resample);
-          window.removeEventListener('resize', resample);
-          dropSlot();
-        };
-      }, []);
-
-      /* Every shown site takes a turn, including one that has no key yet: the
-         card is the only place that tells the user which sites exist, so
-         hiding the unconfigured one would make "no data" look like a bug. */
+      const [expanded, setExpanded] = useState(false);
+      const [hovered, setHovered] = useState(false);
+      const [focused, setFocused] = useState(false);
+      const Portal = props.useDocumentPortal();
+      const trigger = useRef(null);
+      const panel = useRef(null);
       const providers = state ? state.providers.filter((p) => p.show) : [];
+      const current = providers.length ? providers[index % providers.length] : null;
+      const paused = expanded || hovered || focused || settingsOpen;
+
+      // Native popovers handle Escape and outside clicks.
+      useEffect(() => {
+        const pop = panel.current;
+        trigger.current.popoverTargetElement = pop;
+        const sync = () => setExpanded(pop.matches(':popover-open'));
+        pop.addEventListener('toggle', sync);
+        return () => pop.removeEventListener('toggle', sync);
+      }, []);
 
       useEffect(() => {
         if (providers.length <= 1 || paused) return undefined;
-        const id = setInterval(() => setIndex((i) => (i + 1) % providers.length), 20000);
+        const id = setInterval(() => setIndex((i) => (i + 1) % providers.length), 8000);
         return () => clearInterval(id);
       }, [providers.length, paused]);
 
-      useEffect(() => {
-        openOverlay = () => setSettingsOpen(true);
-        return () => {
-          openOverlay = null;
-        };
-      }, []);
-
-      if (!state) {
-        if (!error) return null;
-        return h(
-          'div',
-          { className: 'up-layer' },
-          h(
-            'div',
-            { className: 'up-anchor' },
-            h(
-              'div',
-              { className: 'up-block is-error' },
-              h(
-                'div',
-                { className: 'up-face' },
-                h('div', { className: 'up-who' }, h('span', { className: 'up-name' }, 'Usage')),
-                h('div', { className: 'up-figures' }, h('span', { className: 'up-balance' }, '—')),
-              ),
-              h(
-                'div',
-                { className: 'up-foot' },
-                h('span', { className: 'up-when' }, error),
-                h('span', { className: 'up-spacer' }),
-                h('button', { className: 'up-btn', type: 'button', onClick: refresh }, '重试'),
-              ),
-            ),
-          ),
-        );
-      }
-
-      if (!providers.length) {
-        return h(
-          'div',
-          { className: 'up-layer' },
-          h(
-            'div',
-            { className: 'up-anchor' },
-            h(
-              'div',
-              { className: 'up-block is-empty' },
-              h(
-                'div',
-                { className: 'up-face' },
-                h('div', { className: 'up-who' }, h('span', { className: 'up-name' }, 'API 用量')),
-                h('div', { className: 'up-figures' }, h('span', { className: 'up-balance' }, '未配置')),
-              ),
-              h(
-                'div',
-                { className: 'up-foot' },
-                h('span', { className: 'up-when' }, '填入密钥后显示余额'),
-                h('span', { className: 'up-spacer' }),
-                h(
-                  'button',
-                  {
-                    className: 'up-btn',
-                    type: 'button',
-                    onClick: (event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      openSettings();
-                    },
-                  },
-                  '去设置',
-                ),
-              ),
-            ),
-          ),
-          settingsOpen ? h(SettingsOverlay, { onClose: () => setSettingsOpen(false) }) : null,
-        );
-      }
-
-      const current = providers[index % providers.length];
-      /* Peak pricing is a DeepSeek-official concept: a reseller bills its own
-         rates, so the warm mask, the dot and the price hint must not leak onto
-         a new-api site even when the wall clock says it is peak time. */
-      const isOfficial = current.kind === 'official';
-      const isPeak = isOfficial && Boolean(state.peak && state.peak.window === 'peak');
-      const failed = current.status === 'error' || current.status === 'unconfigured';
-      /* Retrying an unconfigured site cannot succeed — it needs a key, so that
-         state sends the user to the settings page instead. */
-      const needsSetup = current.status === 'unconfigured' || current.configured === false;
-      const flag = statusLine(current);
-      const classes = ['up-block', failed ? 'is-error' : ''].filter(Boolean).join(' ');
-
+      const openSettings = () => {
+        panel.current.hidePopover();
+        setSettingsOpen(true);
+      };
+      const failed = current && (current.status === 'error' || current.status === 'unconfigured');
+      const needsSetup = current && (current.status === 'unconfigured' || current.configured === false);
+      const site = current ? current.shortName || current.name : '余额';
+      const amount = current ? (failed ? '—' : money(current.balance, current.symbol))
+        : state ? '未配置' : error ? '失败' : '…';
+      const label = current ? `${current.name} ${amount} · ${statusLine(current) || '今日 ' + money(current.spentToday, current.symbol)}`
+        : `余额 ${amount}`;
       return h(
-        'div',
-        { className: 'up-layer' },
+        React.Fragment,
+        null,
+        h('button', {
+          ref: trigger, type: 'button', className: props.compact ? 'up-ticker up-compact' : 'up-ticker', title: label,
+          'aria-label': `${label}，查看用量和设置`, 'aria-expanded': expanded,
+          onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false),
+          onFocus: (event) => setFocused(event.currentTarget.matches(':focus-visible')),
+          onBlur: () => setFocused(false),
+        },
+          h('span', { key: current?.id, className: providers.length > 1 ? 'up-reading is-rotating' : 'up-reading' },
+            h('span', { className: 'up-site' }, site),
+            h('span', { className: 'up-amount' }, amount),
+            current && !props.compact ? h('span', { className: 'up-today' }, failed ? (needsSetup ? '未配置' : '读取失败')
+              : `今日 ${money(current.spentToday, current.symbol)}`) : null),
+          !props.compact && h('span', { className: 'up-counter' },
+            state?.refreshedAt ? h('span', { className: 'up-stamp' }, `${state.refreshedAt} 更新　`) : null,
+            providers.length > 1 ? `${index % providers.length + 1} / ${providers.length}　` : null, '详情 ↑')),
         h(
           'div',
-          {
-            className: 'up-anchor',
-            tabIndex: 0,
-            'aria-label': '各平台余额与今日消耗',
-            onMouseEnter: () => setPaused(true),
-            onMouseLeave: () => setPaused(false),
-            onFocus: () => setPaused(true),
-            onBlur: () => setPaused(false),
-          },
-          h(
-            'div',
-            { className: classes },
-            h(
-              'div',
-              { className: 'up-face' },
-              h(
-                'div',
-                { className: 'up-who' },
-                h('span', { className: 'up-name', title: current.name }, current.shortName || current.name),
-                isOfficial
-                  ? h(
-                      'span',
-                      {
-                        className: `up-badge ${isPeak ? 'is-peak' : 'is-off'}`,
-                        title: isPeak ? '高峰时段，单价为空闲的 2 倍' : '空闲时段，单价为高峰的一半',
-                      },
-                      isPeak ? '峰' : '闲',
-                    )
-                  : null,
-                flag ? h('span', { className: 'up-flag' }, flag) : null,
-              ),
-              h(
-                'div',
-                { className: 'up-figures' },
-                h('span', { className: 'up-balance' }, failed ? '—' : money(current.balance, current.symbol)),
-                h(
-                  'span',
-                  { className: 'up-spent' },
-                  '今日 ',
-                  h('b', null, failed ? '—' : money(current.spentToday, current.symbol)),
-                ),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'up-foot' },
-              h(
-                'span',
-                { className: 'up-dots' },
-                ...providers.map((p, i) =>
-                  h('button', {
-                    key: p.id,
-                    type: 'button',
-                    className: i === index % providers.length ? 'on' : '',
-                    title: `显示 ${p.name} 的余额`,
-                    'aria-label': `显示 ${p.name} 的余额`,
-                    'aria-pressed': i === index % providers.length,
-                    onClick: (event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setIndex(i);
-                    },
-                  }),
-                ),
-              ),
-              h(
-                'button',
-                {
-                  className: 'up-when',
-                  type: 'button',
-                  title: '点击立即刷新',
-                  onClick: (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    refresh();
-                  },
-                },
-                refreshing ? '刷新中' : state.refreshedAt || '—',
-              ),
-              h('span', { className: 'up-spacer' }),
-              current.website
-                ? h(
-                    'a',
-                    {
-                      className: 'up-btn',
-                      href: current.website,
-                      target: '_blank',
-                      rel: 'noopener noreferrer',
-                      title: `打开 ${current.name} 官网`,
-                      onClick: (event) => event.stopPropagation(),
-                    },
-                    '官网',
-                  )
-                : null,
-              h(
-                'button',
-                {
-                  className: 'up-btn',
-                  type: 'button',
-                  onClick: (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (needsSetup) openSettings();
-                    else if (failed) refresh();
-                    else openSettings();
-                  },
-                },
-                needsSetup ? '去设置' : failed ? '重试' : '设置',
-              ),
-            ),
+          { ref: panel, className: 'up-pop', popover: 'auto', role: 'group', 'aria-label': '用量详情' },
+          current && !failed
+            ? h(UsagePop, { provider: current, peak: state.peak || { window: 'offpeak' }, state })
+            : h('div', { className: 'up-message' }, current ? `${current.name} · ${statusLine(current)}`
+              : state ? '配置站点后显示余额' : error || '读取中…'),
+          current ? h(BalanceActions, { providers, current, index, setIndex, state, refresh, refreshing, failed, needsSetup, openSettings })
+            : h('div', { className: 'up-foot' },
+                !state && error ? h('button', { className: 'up-btn', type: 'button', onClick: refresh }, '重试') : null,
+                h('button', { className: 'up-btn', type: 'button', onClick: openSettings }, '去设置')),
+        ),
+        settingsOpen ? h(Portal, null, h(SettingsOverlay, { onClose: () => setSettingsOpen(false) })) : null,
+      );
+    }
+
+    function BalanceActions({ providers, current, index, setIndex, state, refresh, refreshing, failed, needsSetup, openSettings }) {
+      return h(
+        'div',
+        { className: 'up-foot' },
+        h(
+          'span',
+          { className: 'up-dots' },
+          ...providers.map((p, i) =>
+            h('button', {
+              key: p.id,
+              type: 'button',
+              className: i === index % providers.length ? 'on' : '',
+              title: `显示 ${p.name} 的余额`,
+              'aria-label': `显示 ${p.name} 的余额`,
+              'aria-pressed': i === index % providers.length,
+              onClick: (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setIndex(i);
+              },
+            }),
           ),
-          h(UsagePop, { provider: current, peak: state.peak || { window: 'offpeak' }, state }),
-          settingsOpen ? h(SettingsOverlay, { onClose: () => setSettingsOpen(false) }) : null,
+        ),
+        h(
+          'button',
+          {
+            className: 'up-when',
+            type: 'button',
+            title: '点击立即刷新',
+            onClick: (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              refresh();
+            },
+          },
+          refreshing ? '刷新中' : state.refreshedAt || '—',
+        ),
+        h('span', { className: 'up-spacer' }),
+        current.website
+          ? h(
+              'a',
+              {
+                className: 'up-btn',
+                href: current.website,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                title: `打开 ${current.name} 官网`,
+                onClick: (event) => event.stopPropagation(),
+              },
+              '官网',
+            )
+          : null,
+        h(
+          'button',
+          {
+            className: 'up-btn',
+            type: 'button',
+            onClick: (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              if (failed && !needsSetup) refresh();
+              else openSettings();
+            },
+          },
+          needsSetup ? '去设置' : failed ? '重试' : '设置',
         ),
       );
     }
@@ -1149,495 +932,6 @@ window.__ModuleLoader__.load({
         document.head.appendChild(el);
       } catch (err) {
         console.error('[usage-panel] style install failed', err);
-      }
-    }
-
-    /* --------------------------------------------------------- layout probe */
-
-    /**
-     * The block lives in the frame-wide overlay layer, so its column has to be
-     * measured from the sidebar: the leftmost element that spans the viewport
-     * height and looks like a rail. Falls back to the desktop frame's published
-     * width, then to the CSS defaults.
-     */
-    let sidebarEl = null;
-    let reserved = null;
-
-    /**
-     * Keeps the sidebar's own scroll area clear of the block. The overlay layer
-     * floats above every column, so without this the block sits on top of the
-     * conversation rows and swallows their clicks.
-     */
-    function restoreReserved() {
-      if (!reserved) return;
-      const { el, original } = reserved;
-      try {
-        if (original && typeof original === 'object') {
-          el.style.paddingBottom = original.paddingBottom || '';
-          el.style.scrollPaddingBottom = original.scrollPaddingBottom || '';
-          el.style.marginBottom = original.marginBottom || '';
-        } else {
-          el.style.paddingBottom = original || '';
-        }
-      } catch (err) {
-        console.error('[usage-panel] cannot restore sidebar list', err);
-      }
-      reserved = null;
-    }
-
-    function reserveScrollSpace(column, height) {
-      try {
-        if (!column) return;
-        const columnWidth = column.getBoundingClientRect().width || 0;
-        const candidates = [];
-        const all = [column, ...column.querySelectorAll('*')];
-        for (const el of all) {
-          if (el.closest && el.closest('.up-anchor')) continue;
-          const rect = el.getBoundingClientRect();
-          if (rect.width < columnWidth * 0.5) continue;
-          const style = getComputedStyle(el);
-          const oy = String(style.overflowY || '');
-          if (!/auto|scroll|overlay/.test(oy)) continue;
-          const ch = el.clientHeight;
-          const sh = el.scrollHeight;
-          if (ch < 160) continue;
-          candidates.push({ el, ch, delta: sh - ch });
-        }
-        if (!candidates.length) return;
-        // The genuinely scrollable list is the one hiding the most content.
-        candidates.sort((a, b) => b.delta - a.delta || b.ch - a.ch);
-        const target = candidates[0].el;
-        if (reserved && reserved.el === target && reserved.height === height) return;
-        restoreReserved();
-        reserved = {
-          el: target,
-          height,
-          original: {
-            paddingBottom: target.style.paddingBottom,
-            scrollPaddingBottom: target.style.scrollPaddingBottom,
-            marginBottom: target.style.marginBottom,
-          },
-        };
-        // Shrink the scroll box itself so no row ever paints under the block;
-        // the padding is only breathing room at the very end of the list.
-        target.style.marginBottom = `${Math.round(height)}px`;
-        target.style.paddingBottom = '4px';
-        target.style.scrollPaddingBottom = '4px';
-      } catch (err) {
-        console.error('[usage-panel] cannot reserve sidebar space', err);
-      }
-    }
-
-    /**
-     * Locates the sidebar column by probing near the left edge and walking up
-     * until an ancestor is tall, narrow and anchored to the left. Several probe
-     * points are tried because the shell insets the frame and the column's own
-     * left edge is not at x = 0.
-     */
-    /**
-     * Top edge of the sidebar's footer stack (the `记忆` label and the account
-     * chip below it). Found by its own label text rather than by class name,
-     * because the column's internals are not part of any public contract.
-     */
-    function findFooterTop(column) {
-      if (!column || typeof column.querySelectorAll !== 'function') return null;
-      const viewportH = window.innerHeight;
-      const labels = ['记忆', 'Memory', 'Memories'];
-      let top = null;
-      for (const el of column.querySelectorAll('*')) {
-        if (el.children.length > 0) continue;
-        const text = (el.textContent || '').trim();
-        if (!labels.includes(text)) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width < 8 || rect.height < 8) continue;
-        if (rect.top < viewportH * 0.5 || rect.top > viewportH) continue;
-        if (top === null || rect.top < top) top = rect.top;
-      }
-      return top;
-    }
-
-    /* ---------------------------------------------------- chip stack slot */
-
-    /**
-     * The sidebar's foot is a stack of chips: `记忆` from the auto-memory
-     * plugin, the import entry, the account row, and whatever else a plugin
-     * registers. This block used to float above them, anchored on the `记忆`
-     * label alone — so every chip above that label sat underneath the card and
-     * could not be clicked.
-     *
-     * The fix is to stop guessing an anchor and reserve real space instead:
-     * find the container the chips live in, insert a zero-content spacer as its
-     * first child, and park the card exactly on that spacer. The stack is then
-     * pushed down by the card's own height, so nothing can be painted under it.
-     *
-     * The host owns that container, so every step is defensive: no container or
-     * no chip means the caller falls back to the old anchor.
-     */
-
-    /** Chip labels used to locate the stack. They are never rendered. */
-    const STACK_LABELS = ['记忆', 'Memory', 'Memories'];
-
-    /* Below this width the sidebar is a rail (~56px) rather than a column.
-     * Two lines of text cannot fit, and shrinking the card to that width only
-     * garbles it, so it is hidden until the column is wide again. */
-    const MIN_CARD_WIDTH = 150;
-
-    /** Spacer reserved inside the chip stack (null = not embedded). */
-    let slotEl = null;
-
-    /* The box the card should occupy, measured from the sidebar column. The
-     * spacer may be wider than that (a full-width footer container), so width
-     * and left are kept here and reused by the sync loop. */
-    let boxGeom = null;
-
-    function chipLabelNodes(column) {
-      const scope = column || document.body;
-      if (!scope || typeof scope.querySelectorAll !== 'function') return [];
-      const out = [];
-      for (const el of scope.querySelectorAll('*')) {
-        if (el.children.length > 0) continue;
-        const text = (el.textContent || '').trim();
-        if (!STACK_LABELS.includes(text)) continue;
-        out.push(el);
-      }
-      return out;
-    }
-
-    function chipsOf(host) {
-      if (!host) return [];
-      return Array.from(host.children).filter(
-        (child) => child !== slotEl && !(child.classList && child.classList.contains('up-anchor')),
-      );
-    }
-
-    /**
-     * Is this element the container that stacks the chips?
-     *
-     * A container qualifies when it spans the column, is short (a footer, not
-     * the whole sidebar), holds few children, and at least one of them is a
-     * card-wide row rather than a square icon.
-     */
-    function scoreStack(el, columnWidth, viewportH) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width < columnWidth * 0.55 || rect.width > columnWidth * 1.2) return null;
-      if (rect.height > viewportH * 0.6) return null;
-      const chips = chipsOf(el);
-      if (chips.length === 0 || chips.length > 8) return null;
-      const cardish = chips.filter((child) => {
-        const r = child.getBoundingClientRect();
-        return r.height >= 14 && r.width >= rect.width * 0.5;
-      });
-      if (cardish.length === 0) return null;
-      const tops = cardish.map((child) => Math.round(child.getBoundingClientRect().top));
-      return { el, chips, cardish, vertical: new Set(tops).size > 1, rect };
-    }
-
-    /**
-     * Walks up from a chip label to the first container that stacks chips.
-     * The nearest qualifying ancestor wins, so a footer column is preferred
-     * over the whole sidebar column (which is rejected for being tall).
-     */
-    /**
-     * Chips in the left column's lower half.
-     *
-     * The scoped lookup only works while the footer sits inside the element the
-     * probe picked as "the sidebar". A host upgrade can split that column into
-     * several subtrees (2.0.24 turns it into a session-tree region plus a
-     * footer rendered elsewhere), and the scoped lookup then finds nothing at
-     * all. Falling back to a document-wide sweep restricted to the left band and
-     * the lower half keeps this working whichever subtree the footer lives in.
-     */
-    function labelsInLeftBand() {
-      const vh = window.innerHeight;
-      return chipLabelNodes(null).filter((el) => {
-        const rect = el.getBoundingClientRect();
-        return rect.left < 360 && rect.top > vh * 0.4 && rect.width >= 4 && rect.height >= 4;
-      });
-    }
-
-    function labelsAnywhere(column) {
-      const scoped = chipLabelNodes(column);
-      if (scoped.length > 0) return scoped;
-      return labelsInLeftBand();
-    }
-
-    function findChipStack(column) {
-      const labels = labelsAnywhere(column);
-      if (!labels.length) return { hit: null, why: 'no-chip-label' };
-      const columnWidth = (column || document.documentElement).getBoundingClientRect().width || 280;
-      const viewportH = window.innerHeight;
-      for (const label of labels) {
-        let node = label.parentElement;
-        for (let depth = 0; node && depth < 8; depth += 1) {
-          if (node === document.body || node === document.documentElement) break;
-          const scored = scoreStack(node, columnWidth, viewportH);
-          if (scored) return { hit: scored, why: 'ok' };
-          node = node.parentElement;
-        }
-      }
-      return { hit: null, why: 'no-stack-container' };
-    }
-
-    /**
-     * Finds the account row at the very bottom of the column (avatar plus user
-     * name). It is the most stable anchor the sidebar offers: it is always the
-     * last thing in the column, so chips plugins add later push in ABOVE it and
-     * this card keeps its place.
-     *
-     * Identified by shape, not by text or class: a short full-width row in the
-     * lower quarter of the column that contains a round image (the avatar).
-     */
-    function findAccountRow(column, columnWidth) {
-      const viewportH = window.innerHeight;
-      /**
-       * Scans one scope for a short full-width row holding an avatar. Used twice:
-       * first inside the probed sidebar element, then — when the host split the
-       * footer into a different subtree — across the document's left band.
-       */
-      const scan = (scope, minLeft, maxRight) => {
-        if (!scope || typeof scope.querySelectorAll !== 'function') return null;
-        let found = null;
-        for (const el of scope.querySelectorAll('*')) {
-          if (el.closest && el.closest('.up-anchor')) continue;
-          const rect = el.getBoundingClientRect();
-          if (rect.height < 24 || rect.height > 72) continue;
-          if (rect.width < columnWidth * 0.6) continue;
-          if (rect.top < viewportH * 0.7) continue;
-          /* It has to be on screen. The document-wide pass used to accept any
-           * wide row holding an avatar, which in a long conversation matched a
-           * message row a thousand pixels below the fold — the spacer then went
-           * into the transcript and the card floated at the viewport bottom. */
-          if (rect.top > viewportH - 8) continue;
-          if (rect.bottom < 0) continue;
-          if (minLeft !== undefined && rect.left < minLeft) continue;
-          if (maxRight !== undefined && rect.left > maxRight) continue;
-          if (maxRight !== undefined && rect.right > maxRight + 60) continue;
-          const hasAvatar =
-            el.querySelector('img, [class*="avatar" i], [role="img"]') !== null ||
-            /* Fallback for a CSS-only avatar: a small square with a round radius. */
-            Array.from(el.querySelectorAll('*')).some((node) => {
-              const r = node.getBoundingClientRect();
-              if (r.width < 16 || r.width > 40) return false;
-              if (Math.abs(r.width - r.height) > 6) return false;
-              const radius = parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0;
-              return radius >= r.width * 0.35;
-            });
-          if (!hasAvatar) continue;
-          if (found === null || rect.top > found.rect.top) found = { el, rect };
-        }
-        return found;
-      };
-      const scoped = column ? scan(column) : null;
-      if (scoped) return scoped;
-      return scan(document.body, 0, 360);
-    }
-
-    /** Inserts the spacer directly before `ref`, keeping its parent's order. */
-    function ensureSlotBefore(ref) {
-      if (!ref || !ref.parentElement) return null;
-      if (!slotEl) {
-        slotEl = document.createElement('div');
-        slotEl.className = 'up-slot';
-        slotEl.setAttribute('aria-hidden', 'true');
-        slotEl.style.cssText =
-          'flex:none;width:100%;height:0;margin:0;padding:0;pointer-events:none;';
-      }
-      if (slotEl.parentElement === ref.parentElement && slotEl.nextElementSibling === ref) return slotEl;
-      try {
-        ref.parentElement.insertBefore(slotEl, ref);
-      } catch {
-        return null;
-      }
-      return slotEl;
-    }
-
-    /** Inserts (or re-attaches) the spacer as the stack's first child. */
-    function ensureSlot(host) {
-      if (!host) return null;
-      if (slotEl && slotEl.parentElement === host) return slotEl;
-      if (!slotEl) {
-        slotEl = document.createElement('div');
-        slotEl.className = 'up-slot';
-        slotEl.setAttribute('aria-hidden', 'true');
-        slotEl.style.cssText = 'flex:none;width:100%;height:0;margin:0;padding:0;pointer-events:none;';
-      }
-      try {
-        host.insertBefore(slotEl, host.firstElementChild || null);
-      } catch {
-        return null;
-      }
-      return slotEl;
-    }
-
-    function dropSlot() {
-      if (slotEl && slotEl.parentElement) slotEl.parentElement.removeChild(slotEl);
-    }
-
-    /**
-     * Resolves the colour the sidebar actually paints behind the block.
-     *
-     * Themes may define `--dsw-specific-sidebar-fill` as a translucent tint, in
-     * which case an opaque plate built from that token would let the list rows
-     * bleed through again. The nearest ancestor that paints an opaque background
-     * is the honest answer, whatever theme is loaded.
-     */
-    function measureSidebar() {
-      try {
-        if (typeof document === 'undefined' || !document.documentElement) return null;
-        const root = document.documentElement;
-        const viewportH = window.innerHeight;
-        const xs = [4, 10, 18, 26, 34];
-        const ys = [0.3, 0.5, 0.7].map((f) => Math.round(viewportH * f));
-        const nearby = (el) => !el.closest || !el.closest('.up-anchor');
-        let hit = null;
-
-        outer: for (const y of ys) {
-          for (const x of xs) {
-            let el = document.elementFromPoint(x, y);
-            while (el && el !== document.body && el !== root) {
-              if (nearby(el)) {
-                const rect = el.getBoundingClientRect();
-                if (
-                  rect.left <= 44 &&
-                  rect.width >= 140 &&
-                  rect.width <= 480 &&
-                  rect.height >= viewportH * 0.5
-                ) {
-                  sidebarEl = el;
-                  hit = {
-                    left: Math.round(rect.left),
-                    width: Math.round(rect.width),
-                    height: Math.round(rect.height),
-                  };
-                  break outer;
-                }
-              }
-              el = el.parentElement;
-            }
-          }
-        }
-
-        if (!hit) {
-          const published = parseFloat(
-            getComputedStyle(root).getPropertyValue('--dsh-windows-sidebar-width'),
-          );
-          if (Number.isFinite(published) && published >= 140 && published <= 480) {
-            hit = { left: 0, width: Math.round(published), height: viewportH };
-          }
-        }
-
-        if (!hit) return;
-
-        // Narrower than the column and centred in it, so the block reads as a
-        // card sitting in the rail rather than a full-width list row.
-        const blockW = Math.max(180, Math.min(238, Math.round(hit.width - 28)));
-        root.style.setProperty('--up-w', `${blockW}px`);
-        root.style.setProperty('--up-x', `${Math.round(hit.left + (hit.width - blockW) / 2)}px`);
-
-        // The plate is the theme's own sidebar token: it already resolves per
-        // colour scheme, so sampling the DOM only ever second-guessed it. Clear
-        // any leftover override from an older run.
-        root.style.removeProperty('--up-plate');
-
-        const blockEl = document.querySelector('.up-block');
-        const blockH = blockEl ? Math.round(blockEl.getBoundingClientRect().height) : 0;
-        const anchorEl = document.querySelector('.up-anchor');
-
-        /* Preferred placement: reserve a slot in the host's own footer, directly
-         * above the account row (avatar + user name). That row is the last thing
-         * in the column, so chips added by other plugins land ABOVE this card
-         * instead of pushing it around — the position stays put. */
-        const columnWidth = Math.max(160, Math.round(hit.width));
-        const account = findAccountRow(sidebarEl, columnWidth);
-        const stack = findChipStack(sidebarEl);
-        let slot = null;
-        if (account) {
-          slot = ensureSlotBefore(account.el);
-        }
-        if (!slot && stack.hit) {
-          slot = ensureSlot(stack.hit.el);
-        }
-        if (slot && slot.parentElement) {
-          /* A hidden card (is-detached) still needs to be measured, otherwise
-           * placement can never recover: no height -> no spacer -> stays hidden. */
-          const cardH = blockH > 0 ? blockH : 54;
-          /* Two passes, because the card's height depends on its own width.
-           * After a UI scale-down the first pass sets a narrower width, the
-           * text wraps, the card grows taller — but the spacer was sized from
-           * the pre-wrap height, so the card overflowed the row above it.
-           * Pass 1 applies width/padding, pass 2 measures the wrapped card and
-           * sizes the spacer to that. */
-          slot.style.height = `${cardH}px`;
-          const anchorNode = account ? account.el : stack.hit ? stack.hit.el : null;
-          const anchorRect = anchorNode ? anchorNode.getBoundingClientRect() : null;
-          const boxLeft = anchorRect && anchorRect.width >= 100 ? anchorRect.left : hit.left;
-          const boxWidth =
-            anchorRect && anchorRect.width >= 100 ? anchorRect.width : columnWidth;
-
-          /* Rail mode (UI scale-down / sidebar collapsed): the column is ~56px,
-           * the two-line card cannot fit, and squeezing it there only garbles
-           * the text. Hide it instead, and let the sync loop bring it back when
-           * the column is wide enough again. */
-          if (boxWidth < MIN_CARD_WIDTH) {
-            dropSlot();
-            if (anchorEl) anchorEl.classList.add('is-detached');
-            restoreReserved();
-            return;
-          }
-          boxGeom = { left: Math.round(boxLeft), width: Math.round(boxWidth) };
-          root.style.setProperty('--up-w', `${Math.round(boxWidth)}px`);
-          root.style.setProperty('--up-x', `${Math.round(boxLeft)}px`);
-          root.style.setProperty('--up-bottom', '4px');
-
-          const labelLeaf = labelsAnywhere(sidebarEl).find((node) => {
-            const r = node.getBoundingClientRect();
-            return r.width > 4 && r.height > 4;
-          });
-          if (labelLeaf && boxLeft) {
-            const labelX = labelLeaf.getBoundingClientRect().left;
-            const pad = Math.max(4, Math.min(28, Math.round(labelX - boxLeft)));
-            root.style.setProperty('--up-pad', `${pad}px`);
-          }
-
-          /* Pass 2: measure the card as it now renders, then give the spacer
-           * exactly that height and pin the card's bottom to the spacer. */
-          const measured = Math.ceil(
-            (anchorEl?.querySelector('.up-block') || anchorEl || slot).getBoundingClientRect()
-              .height || cardH,
-          );
-          if (measured > 0) slot.style.height = `${measured}px`;
-          const slotRect = slot.getBoundingClientRect();
-          /* Last line of defence: if the slot itself is off screen, the anchor
-           * was wrong (a scrolled-away row). Hiding beats parking the card at
-           * the viewport edge, which is what produced the drifting block. */
-          if (slotRect.bottom < 24 || slotRect.top > window.innerHeight - 24) {
-            dropSlot();
-            if (anchorEl) anchorEl.classList.add('is-detached');
-            restoreReserved();
-            return;
-          }
-          root.style.setProperty(
-            '--up-bottom',
-            `${Math.max(4, Math.round(window.innerHeight - slotRect.bottom))}px`,
-          );
-          if (anchorEl) anchorEl.classList.add('is-slotted');
-          restoreReserved();
-          return;
-        }
-
-        /* Fallback: no account row and no chip stack found. Keep the old
-         * footer-top anchor and the scroll reservation so the card still avoids
-         * the one label it knows. */
-        if (anchorEl) anchorEl.classList.remove('is-slotted');
-        dropSlot();
-        const footerTop = findFooterTop(sidebarEl);
-        const bottom = footerTop ? Math.max(24, Math.round(viewportH - footerTop + 10)) : 96;
-        root.style.setProperty('--up-bottom', `${bottom}px`);
-        reserveScrollSpace(sidebarEl, Math.max(56, blockH + 10));
-        return;
-      } catch (err) {
-        console.error('[usage-panel] layout probe failed', err);
-        return null;
       }
     }
 
@@ -2209,18 +1503,6 @@ window.__ModuleLoader__.load({
 
     /* ---------------------------------------------------------- registration */
 
-    /*
-     * The Client service catalogue has no "open settings" API — the host
-     * settings panel is shell-owned chrome whose trigger row belongs to
-     * ui-settings. Reaching it by clicking a DOM node worked only while that
-     * row happened to carry a matching label, so the card opens a panel this
-     * plugin renders itself; the host settings page stays as a second entry.
-     */
-    let openSettings = () => {
-      if (typeof openOverlay === 'function') openOverlay();
-      else console.error('[usage-panel] settings overlay is not mounted yet');
-    };
-
     return {
       inject: ['slots'],
       apply(ctx) {
@@ -2231,16 +1513,13 @@ window.__ModuleLoader__.load({
               try {
                 const el = document.querySelector(`style[data-plugin="${STYLE_ID}"]`);
                 if (el && el.parentNode) el.parentNode.removeChild(el);
-                restoreReserved();
               } catch (err) {
                 console.error('[usage-panel] style cleanup failed', err);
               }
             };
           });
 
-          ctx.slots.inject('shell.overlay', () =>
-            ctx.slots.register({ name: 'shell.overlay', id: 'usage-panel', order: 18 }, UsageBlock),
-          );
+          ctx.slots.inject('settings.launcher', () => installBalance(ctx.slots));
 
           ctx.slots.inject('sidebar.panellist', () =>
             ctx.slots.register({ name: 'sidebar.panellist', id: priceId, order: 8, label: '模型比价' }, PriceIcon),
